@@ -8,6 +8,9 @@ import type { MonthEntry } from '../lib/stats';
 import { Pill, EmptyState, Button, Card, Badge } from './ui';
 import MonthPills from './MonthPills';
 import { missingPurchase } from '../lib/dashboard';
+import type { Purchase } from '../lib/stock';
+import { purchaseOfSale, saleTitle } from '../lib/sellArticle';
+import SaleDetail from './SaleDetail';
 
 export type SalesFilter = 'tout'|'jour'|'semaine'|'manquant';
 
@@ -20,8 +23,8 @@ export function matchesFilter(s: Sale, f: SalesFilter, now: string): boolean {
 }
 
 // Onglet Mes ventes : filtre par mois et cartes de vente.
-export default function SalesList({ sales, byMonthDesc, selectedMonth, setSelectedMonth, openForm, openEdit, setDeleteId, setSales, filter, setFilter }: {
-  sales: Sale[]; byMonthDesc: MonthEntry[];
+export default function SalesList({ sales, purchases, byMonthDesc, selectedMonth, setSelectedMonth, openForm, openEdit, setDeleteId, setSales, filter, setFilter }: {
+  sales: Sale[]; purchases: Purchase[]; byMonthDesc: MonthEntry[];
   selectedMonth: string | null; setSelectedMonth: (k: string | null) => void;
   openForm: () => void; openEdit: (s: Sale) => void; setDeleteId: (id: string) => void;
   setSales: Dispatch<SetStateAction<Sale[]>>;
@@ -29,6 +32,8 @@ export default function SalesList({ sales, byMonthDesc, selectedMonth, setSelect
 }) {
   const now = today();
   const [persoErr, setPersoErr] = useState('');
+  const [detailId, setDetailId] = useState<string | null>(null);   // T-039.3 : fiche de la vente ouverte
+  const detail = detailId ? sales.find((x) => x.id === detailId) : undefined;
 
   // Marque (ou démarque) des ventes comme perso : mise à jour locale, retour arrière si la base refuse.
   async function setPersonal(ids: string[], value: boolean) {
@@ -83,16 +88,18 @@ export default function SalesList({ sales, byMonthDesc, selectedMonth, setSelect
                   </div>
                 </div>
 
-                {/* Sales grid — 2 colonnes sur desktop, 3 sur grand écran */}
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                {/* Sales grid — 1 colonne jusqu à 1279 px (sidebar), 2 dès 1280, 3 dès 1536 */}
+                <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-3">
                   {list.map((s, i) => {
                     const p = calcProfit(s);
                     const isPos = p >= 0;
+                    const title = saleTitle(s, purchaseOfSale(s.id, purchases));
                     const margin = s.salePrice > 0 ? Math.min(Math.max((p / s.salePrice) * 100, 0), 100) : 0;
                     return (
                       <Card key={s.id}
-                        className="overflow-hidden animate-fade-slide-up"
-                        style={{ animationDelay:`${i * 40}ms`, animationFillMode:'both' }}>
+                        className="overflow-hidden animate-fade-slide-up cursor-pointer"
+                        style={{ animationDelay:`${i * 40}ms`, animationFillMode:'both' }}
+                        onClick={(e) => { if (!(e.target as HTMLElement).closest('button, a')) setDetailId(s.id); }}>
                         <div className="flex min-w-0">
                           <div className="w-[3px] shrink-0"
                             style={{ background: isPos
@@ -102,7 +109,8 @@ export default function SalesList({ sales, byMonthDesc, selectedMonth, setSelect
                             <div className="flex items-start justify-between gap-3">
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap min-w-0">
-                                  <p className="font-semibold text-white text-sm line-clamp-2 break-words min-w-0 basis-full sm:basis-auto">{s.article}</p>
+                                  <button type="button" onClick={() => setDetailId(s.id)} aria-haspopup="dialog" title="Voir la fiche de la vente"
+                                    className="font-semibold text-white text-sm text-left line-clamp-2 break-words min-w-0 min-h-[44px] w-full basis-full hover:underline">{title}</button>
                                   {s.productUrl && (
                                     <a href={s.productUrl} target="_blank" rel="noopener noreferrer"
                                       onClick={e => e.stopPropagation()}
@@ -175,6 +183,7 @@ export default function SalesList({ sales, byMonthDesc, selectedMonth, setSelect
             ))}
         </div>
       )}
+      {detail && <SaleDetail sale={detail} purchase={purchaseOfSale(detail.id, purchases)} onClose={() => setDetailId(null)} />}
     </div>
   );
 }

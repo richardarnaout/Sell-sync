@@ -110,8 +110,17 @@ export function sheinPhotoByAlt(html: string, name: string): string {
   return prefixMatch;
 }
 
-/** « SHEIN EZwear Manteau… » → modèle « SHEIN EZwear » ; « SHEIN Manteau… » → « SHEIN ». */
-function splitModel(name: string): { model: string; article: string } {
+/** Marques/séries Shein connues (T-039.2) : reconnues en début de nom, avec ou sans « SHEIN » devant. À compléter au fil des achats. */
+export const KNOWN_MODELS = ['Firerie', 'Elengza', 'Rafferiza', 'Unadoll', 'Modely', 'Frenchy'];
+
+/** « SHEIN EZwear Manteau… » → modèle « SHEIN EZwear » ; « Firerie Robe… » → modèle « Firerie » ; « SHEIN Manteau… » → « SHEIN ». */
+export function splitModel(name: string): { model: string; article: string } {
+  const known = (w: string) => KNOWN_MODELS.find((k) => k.toLowerCase() === w.toLowerCase());
+  const words = name.trim().split(/\s+/);
+  // Marque connue en tête (après un éventuel « SHEIN ») : c'est le modèle, le reste est le nom.
+  const at = words[0]?.toUpperCase() === 'SHEIN' ? 1 : 0;
+  const brand = words[at] && words.length > at + 1 ? known(words[at]) : undefined;
+  if (brand) return { model: brand, article: words.slice(at + 1).join(' ') };
   const m = name.match(/^(SHEIN)\s+(\S+)\s+(.+)$/);
   if (!m) return { model: '', article: name };
   // Sous-marque = mot en casse mixte ou tout en capitales (EZwear, PETITE, LUNE…), pas un nom commun.

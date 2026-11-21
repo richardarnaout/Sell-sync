@@ -136,7 +136,7 @@ export default function VintedAI() {
 
         {/* ════════════════ VENTES ════════════════ */}
         {tab === 'ventes' && (
-          <SalesList sales={sales} byMonthDesc={st.byMonthDesc} selectedMonth={selectedMonth}
+          <SalesList sales={sales} purchases={purchases} byMonthDesc={st.byMonthDesc} selectedMonth={selectedMonth}
             setSelectedMonth={setSelectedMonth} openForm={openForm} openEdit={openEdit} setDeleteId={setDeleteId} setSales={setSales}
             filter={salesFilter} setFilter={setSalesFilter} />
         )}

@@ -130,8 +130,8 @@ export function Button({ variant = 'ghost', icon = false, className = '', style,
   );
 }
 
-export function Card({ className = '', style, children }: { className?: string; style?: React.CSSProperties; children: React.ReactNode }) {
-  return <div className={`card rounded-2xl min-w-0 ${className}`} style={style}>{children}</div>;
+export function Card({ className = '', style, children, onClick }: { className?: string; style?: React.CSSProperties; children: React.ReactNode; onClick?: React.MouseEventHandler<HTMLDivElement> }) {
+  return <div className={`card rounded-2xl min-w-0 ${className}`} style={style} onClick={onClick}>{children}</div>;
 }
 
 export function Badge({ color = '#c4b5fd', children, title }: { color?: string; children: React.ReactNode; title?: string }) {

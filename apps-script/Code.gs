@@ -1,13 +1,12 @@
 /**
- * SellSync — import automatique des mails (ventes Vinted + achats Shein).
- * À coller dans https://script.google.com (nouveau projet), CONNECTÉ AU GMAIL concerné.
- * Un script par Gmail. Seules les lignes CONFIG sont à remplir.
+ * SellSync — import automatique des commandes Shein vers l'onglet Stock.
+ * Depuis le 20/11/2026 : Shein seulement ; les prix de vente sont saisis à la main dans SellSync.
+ * À coller dans https://script.google.com (nouveau projet), CONNECTÉ AU GMAIL qui achète sur Shein.
+ * Seules les lignes CONFIG sont à remplir.
  *
  * Fonctionnement : toutes les 15 min, cherche les mails sans libellé « SellSync » :
- *  - Vinted « La transaction est finalisée »  → vente en attente dans SellSync ;
- *  - Vinted « Ton article s'est vendu »       → donne la vraie date de vente ;
- *  - Shein « Confirmation de votre commande » → articles dans l'onglet Stock
- *    (SEULEMENT si IMPORTER_SHEIN = true : à mettre sur le Gmail du compte d'achat).
+ *  - Shein « Confirmation de votre commande » → un article par unité dans l'onglet Stock.
+ * Rattrapage : lancer UNE fois rattraperShein() pour les commandes depuis le 30/10/2026.
  * Chaque mail est envoyé au webhook SellSync, puis le fil reçoit le libellé « SellSync »
  * (=> jamais renvoyé). En cas d'erreur, pas de libellé : nouvel essai 15 min plus tard.
  */
@@ -15,19 +14,32 @@
 // ── CONFIG (à remplir) ──
 var WEBHOOK_URL = 'https://VOTRE-APP.vercel.app/api/import/mail';
 var IMPORT_SECRET = 'COLLER_ICI_LA_VALEUR_IMPORT_SECRET';
-var IMPORTER_SHEIN = false; // true uniquement sur le Gmail du compte qui achète sur Shein
+var IMPORTER_SHEIN = true; // laisser true : c'est le Gmail du compte qui achète sur Shein
 
 // ── Réglages ──
 var LABEL_NAME = 'SellSync';
 var WINDOW = ' -label:' + LABEL_NAME + ' newer_than:30d';
 var SEARCHES = [
-  // « s'est vendu » d'abord : la vente finalisée trouve ainsi sa vraie date dès le même passage.
-  { kind: 'vendu', query: 'from:vinted ("s\'est vendu" OR subject:vendu)' + WINDOW },
-  { kind: 'finalise', query: 'from:vinted subject:transaction subject:(finalisée OR finalisee)' + WINDOW },
+  // Mails Vinted plus cherchés depuis le 20/11/2026 (le serveur les ignorerait de toute façon).
   // Sujet volontairement large (« Confirmation de votre / ta commande … ») : le tri fin est fait par correspond().
   { kind: 'shein', query: 'from:(sheinnotice.com OR shein.com) subject:confirmation subject:commande' + WINDOW },
 ];
 var MAX_THREADS = 30; // par recherche et par passage
+var DEPUIS = null;     // date minimale des mails (utilisée seulement par rattraperShein)
+
+/**
+ * À lancer UNE fois à la main : renvoie TOUS les mails de commande Shein reçus depuis le
+ * 30/10/2026, même ceux qui ont déjà le libellé « SellSync ». Sans risque de doublon :
+ * le serveur ignore un article déjà en stock (même commande + SKU + n° d'unité).
+ * Les prix de vente restent à saisir à la main dans SellSync.
+ */
+function rattraperShein() {
+  if (!IMPORTER_SHEIN) throw new Error('Mets IMPORTER_SHEIN = true (Gmail du compte qui achète sur Shein) puis relance.');
+  DEPUIS = new Date(2026, 9, 30); // 30 octobre 2026, 00:00 heure du script
+  MAX_THREADS = 500;
+  SEARCHES = [{ kind: 'shein', query: 'from:(sheinnotice.com OR shein.com) subject:confirmation subject:commande after:2026/10/29' }];
+  importerVentes();
+}
 
 /** À lancer UNE fois à la main : autorise le script et crée le déclencheur de 15 min. */
 function installer() {
@@ -66,6 +78,7 @@ function importerVentes() {
     threads.forEach(function (thread) {
       var okThread = true;
       thread.getMessages().forEach(function (msg) {
+        if (DEPUIS && msg.getDate() < DEPUIS) return;
         var subject = msg.getSubject() || '';
         var body = msg.getPlainBody() || '';
         if (!correspond(s.kind, subject, body)) {

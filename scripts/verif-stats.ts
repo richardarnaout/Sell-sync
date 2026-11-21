@@ -15,7 +15,9 @@ import { saleToDb, dbToSale, today as todaySales } from '../app/lib/sales';
 import {
   parsePrice, validDate, guessCategory, saleForArticle, articleMargin, splitStock, immobilized, articleSaleId,
   purchaseIdOfSale, checkPhotoUrl, localToday, sellArticle, updateArticleSale, cancelArticleSale,
+  parsePurchasePrice, updatePurchase, articleTitle, saleTitle, purchaseOfSale,
 } from '../app/lib/sellArticle';
+import { splitModel } from '../app/lib/parseShein';
 import { fitWithin, dataUrlBytes } from '../app/lib/imageResize';
 import { createDemoClient, demoSnapshot } from '../app/lib/demo/client';
 import { DEMO_USER } from '../app/lib/demo/data';
@@ -224,8 +226,16 @@ testAsync('T-034.3 erreur réseau : rien d’écrit à moitié, message clair', 
   assert.ok(!r.ok && /Rien n'a été enregistré/.test(r.error), JSON.stringify(r));
   assert.equal(demoSnapshot('sales').length, salesBefore);
   assert.equal(demoSnapshot('purchases').find((x) => x.id === p.id)!.status, 'en_stock');
-  g.__SELLSYNC_DEMO_FAIL__ = 'purchases';                   // la vente passe, le statut non : l'article est quand même vendu
-  const r2 = await sellArticle(db, DEMO_USER.id, p, 20, '2026-11-20', saleToDb);
+  g.__SELLSYNC_DEMO_FAIL__ = 'purchases';                   // T-039.1 : la relecture de l'article échoue → rien n'est écrit
+  const rr = await sellArticle(db, DEMO_USER.id, p, 20, '2026-11-20', saleToDb);
+  assert.ok(!rr.ok && /Rien n'a été enregistré/.test(rr.error));
+  assert.equal(demoSnapshot('sales').length, salesBefore);
+  // la vente passe, le changement de statut non : l'article est quand même vendu
+  const flaky = { from: (t: string) => t !== 'purchases' ? db.from(t) : {
+    select: (...a: any[]) => (db.from(t) as any).select(...a),
+    update: () => ({ eq: () => ({ eq: async () => ({ error: { message: 'panne' } }) }) }),
+  } };
+  const r2 = await sellArticle(flaky, DEMO_USER.id, p, 20, '2026-11-20', saleToDb);
   assert.ok(r2.ok && !!r2.warning);
   assert.ok(splitStock(demoSnapshot('purchases').map(dbToPurchase), demoSnapshot('sales').map(dbToSale)).sold.some((x) => x.id === p.id));
   g.__SELLSYNC_DEMO_FAIL__ = 'sales';                       // annulation : suppression en échec → l'article reste vendu
@@ -234,6 +244,61 @@ testAsync('T-034.3 erreur réseau : rien d’écrit à moitié, message clair', 
   assert.ok(splitStock(demoSnapshot('purchases').map(dbToPurchase), demoSnapshot('sales').map(dbToSale)).sold.some((x) => x.id === p.id));
   assert.ok((await cancelArticleSale(db, p.id)).ok);         // nouvel essai : annulée
   assert.equal(demoSnapshot('sales').length, salesBefore);
+});
+
+// ══ T-039.1 : le prix d'achat saisi n'est jamais remplacé par une valeur périmée ══
+testAsync('T-039.1 vente d’un article à 12,49 € : achat reste 12,49 € dans sales et purchases, même si l’écran est périmé', async () => {
+  const db = createDemoClient();
+  const row = demoSnapshot('purchases').find((x) => x.status === 'en_stock' && x.photo_url)!;
+  const stale = { ...dbToPurchase(row), purchasePrice: 5 };                  // état affiché en mémoire, resté à l'ancien prix
+  await db.from('purchases').update({ purchase_price: 12.49 }).eq('id', row.id); // prix réellement saisi et enregistré
+  const r = await sellArticle(db, DEMO_USER.id, stale, 24.9, '2026-11-20', saleToDb);
+  assert.ok(r.ok, JSON.stringify(r));
+  const sale = dbToSale(demoSnapshot('sales').find((s) => s.id === articleSaleId(row.id))!);
+  assert.equal(sale.purchasePrice, 12.49);
+  assert.equal(Number(demoSnapshot('purchases').find((x) => x.id === row.id)!.purchase_price), 12.49);
+  assert.equal(calcProfit(sale).toFixed(2), '12.41');                          // marge = 24,90 − 12,49
+});
+
+testAsync('T-039.1 modification du prix d’achat : refus d’un prix illisible, écriture vérifiée, vente liée alignée', async () => {
+  assert.equal(parsePurchasePrice('12,49'), 12.49);
+  assert.equal(parsePurchasePrice(' 12.49 € '), 12.49);
+  assert.equal(parsePurchasePrice('0'), 0);
+  for (const bad of ['', 'abc', '-3', '12,345', '12,5,0']) assert.equal(parsePurchasePrice(bad), null, bad); // avant : « 0 » écrit sans rien dire
+  const db = createDemoClient();
+  const row = demoSnapshot('purchases').find((x) => x.status === 'en_stock')!;
+  assert.ok((await updatePurchase(db, row.id, { purchase_price: 12.49 })).ok);
+  assert.equal(Number(demoSnapshot('purchases').find((x) => x.id === row.id)!.purchase_price), 12.49);
+  const missing = await updatePurchase(db, 'inconnu', { purchase_price: 3 });
+  assert.ok(!missing.ok && /introuvable/.test(missing.error));          // la base répondait « ok » sans rien écrire
+  // article déjà vendu : le prix d'achat corrigé suit sur la vente « achat-<id> »
+  const sold = demoSnapshot('sales').find((x) => x.id.startsWith('achat-'))!;
+  assert.ok((await updatePurchase(db, sold.id.slice('achat-'.length), { purchase_price: 9.99 })).ok);
+  assert.equal(Number(demoSnapshot('sales').find((x) => x.id === sold.id)!.purchase_price), 9.99);
+});
+
+// ══ T-039.2 : modèle saisissable et affiché « Modèle — nom » ══
+test('T-039.2 modèle reconnu dans le nom Shein (Firerie, Elengza, SHEIN EZwear…), sinon vide', () => {
+  assert.deepEqual(splitModel('Firerie Robe col tissu roulé'), { model: 'Firerie', article: 'Robe col tissu roulé' });
+  assert.deepEqual(splitModel('SHEIN Elengza Robe midi'), { model: 'Elengza', article: 'Robe midi' });
+  assert.deepEqual(splitModel('SHEIN EZwear Manteau long'), { model: 'SHEIN EZwear', article: 'Manteau long' });
+  assert.deepEqual(splitModel('SHEIN Manteau long'), { model: 'SHEIN', article: 'Manteau long' });
+  assert.deepEqual(splitModel('col tissu roulé'), { model: '', article: 'col tissu roulé' });
+  assert.deepEqual(splitModel('Firerie'), { model: '', article: 'Firerie' });   // un seul mot : rien à séparer
+});
+
+test('T-039.2 titre « Modèle — nom » : article, vente liée à jour, vente saisie à la main inchangée', () => {
+  const p = P('m1', { model: 'Firerie', article: 'col tissu roulé' });
+  assert.equal(articleTitle(p), 'Firerie — col tissu roulé');
+  assert.equal(articleTitle(P('m2', { model: '' })), 'Robe midi rouge');
+  const s = saleForArticle(p, 20, '2026-11-20');
+  assert.equal(s.article, 'Firerie — col tissu roulé');
+  assert.equal(purchaseOfSale(s.id, [P('x'), p])?.id, 'm1');
+  assert.equal(purchaseOfSale('vente-0001', [p]), undefined);
+  // modèle complété APRÈS la vente : l'onglet Ventes affiche le titre à jour de l'achat
+  const late = { ...p, model: 'Elengza' };
+  assert.equal(saleTitle(s, late), 'Elengza — col tissu roulé');
+  assert.equal(saleTitle({ article: 'Jean droit' }), 'Jean droit');
 });
 
 (async () => {

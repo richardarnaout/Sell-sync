@@ -5,13 +5,14 @@ import { supabase } from '../lib/supabaseClient';
 import { Purchase, purchaseToDb, sheinLink, ageDays, isStale, STALE_DAYS } from '../lib/stock';
 import { Sale, saleToDb } from '../lib/sales';
 import {
-  splitStock, immobilized, parsePrice, validDate, localToday, articleSaleId, articleMargin, checkPhotoUrl,
-  sellArticle, updateArticleSale, cancelArticleSale,
+  splitStock, immobilized, parsePrice, parsePurchasePrice, validDate, localToday, articleSaleId, articleMargin, checkPhotoUrl,
+  articleTitle, sellArticle, updateArticleSale, updatePurchase, cancelArticleSale,
 } from '../lib/sellArticle';
-import { Field, Pill, Thumb, Button, Card, Badge } from './ui';
+import { splitModel } from '../lib/parseShein';
+import { Field, Pill, Thumb, Button, Card } from './ui';
 import { ListingButton } from './AiTools';
 
-export type StockFilter = 'stock'|'vendu'|'vieux';
+export type StockFilter = 'stock'|'vendu'|'vieux'|'sans-modele';
 
 interface Props {
   userId: string;
@@ -24,12 +25,11 @@ interface Props {
 
 const money = (n: number) => n.toFixed(2).replace('.', ',') + ' €';
 const signed = (n: number) => (n >= 0 ? '+' : '') + money(n);
-const toNum = (v: string) => Number(v.replace(',', '.')) || 0;
 const inputCls = 'text-base sm:text-sm rounded-lg px-3 py-2 min-h-[44px] text-white outline-none min-w-0 w-full';
 const inputStyle = { background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)' };
 const iconBtn = 'p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-white/55 hover:text-white/70 transition-all';
 
-const EMPTY_FORM = { article: '', size: '', color: '', price: '', sheinUrl: '', photoUrl: '' };
+const EMPTY_FORM = { model: '', article: '', size: '', color: '', price: '', sheinUrl: '', photoUrl: '' };
 
 // T-034.3 : plus de liaison avec les mails Vinted. Chaque article en stock a sa saisie « Prix de vente Vinted » ;
 // « Enregistrer » crée la vente rattachée à l'article et le sort du stock. Vendus : modifier le prix ou annuler.
@@ -40,14 +40,15 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editId, setEditId] = useState<string | null>(null);
-  const [edit, setEdit] = useState({ price: '', sheinUrl: '', photoUrl: '' });
+  const [edit, setEdit] = useState({ model: '', price: '', sheinUrl: '', photoUrl: '' });
   const [sell, setSell] = useState<Record<string, { price: string; date: string }>>({});
   const [saleEditId, setSaleEditId] = useState<string | null>(null);
   const now = localToday();
   const { inStock, sold } = splitStock(purchases, sales);
   const total = immobilized(inStock);
   const stale = inStock.filter((p) => isStale(p, now));
-  const stock = filter === 'vendu' ? sold : filter === 'vieux' ? stale : inStock;
+  const noModel = inStock.filter((p) => !p.model.trim());   // T-039.2 : à compléter par Khaled
+  const stock = filter === 'vendu' ? sold : filter === 'vieux' ? stale : filter === 'sans-modele' ? noModel : inStock;
   const saleOf = (p: Purchase) => sales.find((s) => s.id === articleSaleId(p.id));
   const sellState = (id: string) => sell[id] ?? { price: '', date: now };
   const setSellState = (id: string, v: Partial<{ price: string; date: string }>) => {
@@ -112,9 +113,11 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
     const photo = checkPhotoUrl(form.photoUrl);
     if (!photo.ok) { setErr(photo.error); return; }
     setBusy('new'); setErr('');
+    const price = form.price.trim() === '' ? 0 : parsePurchasePrice(form.price);
+    if (price === null) { setErr('Prix d’achat invalide : un nombre (virgule ou point), ou laisse vide.'); return; }
     const row = purchaseToDb({
       id: crypto.randomUUID(), date: now, article: form.article.trim(),
-      model: '', color: form.color.trim(), size: form.size.trim(), purchasePrice: toNum(form.price),
+      model: form.model.trim(), color: form.color.trim(), size: form.size.trim(), purchasePrice: price,
       sku: '', orderNumber: '', status: 'en_stock', sheinUrl: form.sheinUrl.trim(), photoUrl: photo.url,
     }, userId);
     const r = await supabase.from('purchases').insert(row);
@@ -128,12 +131,17 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
     const photoChanged = edit.photoUrl.trim() !== (p.photoUrl || '');
     const photo = photoChanged ? checkPhotoUrl(edit.photoUrl) : { ok: true as const, url: p.photoUrl || '' };
     if (!photo.ok) { fail(p.id, photo.error); return; }
+    // T-039.1 : un prix illisible est refusé (avant : écrit 0 sans rien dire), et l'écriture est vérifiée.
+    const price = parsePurchasePrice(edit.price);
+    if (price === null) { fail(p.id, 'Prix d’achat invalide : un nombre (virgule ou point), par exemple 12,49.'); return; }
     setBusy(p.id); setRowErr(null);
-    const r = await supabase.from('purchases')
-      .update({ purchase_price: toNum(edit.price), shein_url: edit.sheinUrl.trim() || null, ...(photoChanged ? { photo_url: photo.url || null } : {}) })
-      .eq('id', p.id);
+    const r = await updatePurchase(supabase, p.id, {
+      model: edit.model.trim() || null, purchase_price: price, shein_url: edit.sheinUrl.trim() || null,
+      ...(photoChanged ? { photo_url: photo.url || null } : {}),
+    });
     setBusy(null);
-    if (r.error) { fail(p.id, r.error.message); return; }
+    if (!r.ok) { fail(p.id, r.error); return; }
+    if (r.warning) fail(p.id, r.warning);
     setEditId(null); onChange();
   }
 
@@ -148,7 +156,9 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
       ) : (
         <div className="p-3 rounded-xl grid grid-cols-2 sm:grid-cols-6 gap-2"
           style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
-          <Field label="Article" className="col-span-2"><input className={`${inputCls} col-span-2`} style={inputStyle} placeholder="Article"
+          <Field label="Modèle" className="col-span-2 sm:col-span-2"><input className={inputCls} style={inputStyle} placeholder="Modèle (ex : Firerie)" aria-label="Modèle"
+            value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} /></Field>
+          <Field label="Article" className="col-span-2 sm:col-span-4"><input className={`${inputCls} col-span-2`} style={inputStyle} placeholder="Article"
             value={form.article} onChange={(e) => setForm({ ...form, article: e.target.value })} /></Field>
           <Field label="Taille"><input className={inputCls} style={inputStyle} placeholder="Taille"
             value={form.size} onChange={(e) => setForm({ ...form, size: e.target.value })} /></Field>
@@ -181,6 +191,7 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
       <Pill active={filter === 'stock'} onClick={() => setFilter('stock')}>En stock ({inStock.length})</Pill>
       <Pill active={filter === 'vendu'} onClick={() => setFilter('vendu')}>Vendus ({sold.length})</Pill>
       <Pill active={filter === 'vieux'} onClick={() => setFilter('vieux')}>Invendus &gt; {STALE_DAYS} j ({stale.length})</Pill>
+      {noModel.length > 0 && <Pill active={filter === 'sans-modele'} onClick={() => setFilter('sans-modele')}>Sans modèle ({noModel.length})</Pill>}
     </div>
   );
 
@@ -220,7 +231,7 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
         {chips}
         <div className="py-16 text-center">
           <Boxes className="w-10 h-10 mx-auto text-white/55 mb-3" />
-          <p className="text-white/60 text-sm">{filter === 'stock' ? 'Aucun article en stock.' : filter === 'vendu' ? 'Aucun article vendu.' : `Aucun article en stock depuis plus de ${STALE_DAYS} jours.`}</p>
+          <p className="text-white/60 text-sm">{filter === 'stock' ? 'Aucun article en stock.' : filter === 'vendu' ? 'Aucun article vendu.' : filter === 'sans-modele' ? 'Tous les articles en stock ont un modèle.' : `Aucun article en stock depuis plus de ${STALE_DAYS} jours.`}</p>
           {filter === 'stock' && <p className="text-white/55 text-xs mt-1">Les commandes Shein détectées apparaîtront ici ; tu saisiras leur prix de vente Vinted quand elles partent.</p>}
         </div>
       </div>
@@ -249,13 +260,10 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
           const s = isSold ? saleOf(p) : undefined;
           return (
           <Card key={p.id} className="p-3 sm:p-4 flex items-start gap-3 flex-wrap">
-            <Thumb src={p.photoUrl} name={p.article} size="lg" />
+            <Thumb src={p.photoUrl} name={articleTitle(p)} size="lg" />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                {p.model && (
-                  <Badge>{p.model}</Badge>
-                )}
-                <p className="text-sm font-semibold text-white truncate">{p.article}</p>
+                <p className="text-sm font-semibold text-white break-words min-w-0" title={articleTitle(p)}>{articleTitle(p)}</p>
                 {(() => { const l = sheinLink(p); return l && (
                   <a href={l.url} target="_blank" rel="noopener noreferrer"
                     title={l.kind === 'order' ? 'Voir la commande Shein (lien produit non renseigné)' : 'Voir sur Shein'}
@@ -272,18 +280,20 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
               {isSold && (s ? (
                 <p className="text-xs text-white/70 mt-1">
                   Vendu <b className="text-white">{money(s.salePrice)}</b> le {s.date} · marge{' '}
-                  <b style={{ color: articleMargin(s.salePrice, p.purchasePrice) >= 0 ? '#6ee7b7' : '#fca5a5' }}>{signed(articleMargin(s.salePrice, p.purchasePrice))}</b>
+                  <b style={{ color: articleMargin(s.salePrice, s.purchasePrice) >= 0 ? '#6ee7b7' : '#fca5a5' }}>{signed(articleMargin(s.salePrice, s.purchasePrice))}</b>
                 </p>
               ) : (
                 <p className="text-xs text-white/55 mt-1">Vendu via l’ancienne liaison : prix et marge dans l’onglet Ventes.</p>
               ))}
             </div>
-            <span className="text-sm font-bold text-white/80" title="Prix d'achat">{money(p.purchasePrice)}</span>
+            <span className="text-sm font-bold text-white/80" title="Prix d'achat">{money(s ? s.purchasePrice : p.purchasePrice)}</span>
             <div className="w-full basis-full min-w-0 empty:hidden">
               {!isSold && editId !== p.id && priceForm(p, 'sell')}
               {isSold && s && saleEditId === p.id && priceForm(p, 'edit')}
               {editId === p.id && (
                 <div className="flex gap-2 mt-2 flex-wrap">
+                  <input className={`${inputCls} flex-1 basis-36`} style={inputStyle} placeholder="Modèle (ex : Firerie)" aria-label="Modèle"
+                    value={edit.model} onChange={(e) => setEdit({ ...edit, model: e.target.value })} />
                   <input className={`${inputCls} !w-28`} style={inputStyle} placeholder="Prix d'achat €" inputMode="decimal" aria-label="Prix d'achat"
                     value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} />
                   <input className={`${inputCls} flex-1 basis-40`} style={inputStyle} placeholder="Coller le lien produit Shein"
@@ -305,7 +315,7 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
             </div>
             {!isSold && <div className="flex items-center gap-1.5 w-full sm:w-auto sm:ml-auto justify-end">
               <ListingButton purchaseId={p.id} />
-              <button onClick={() => { setEditId(p.id); setRowErr(null); setEdit({ price: String(p.purchasePrice), sheinUrl: p.sheinUrl || '', photoUrl: p.photoUrl || '' }); }}
+              <button onClick={() => { setEditId(p.id); setRowErr(null); setEdit({ model: p.model || splitModel(p.article).model, price: String(p.purchasePrice), sheinUrl: p.sheinUrl || '', photoUrl: p.photoUrl || '' }); }}
                 disabled={busy === p.id} title="Modifier le prix d'achat, le lien Shein ou la photo"
                 className={iconBtn} style={{ background: 'rgba(255,255,255,0.04)' }}>
                 <Pencil className="w-3.5 h-3.5" />

@@ -6,7 +6,7 @@
 //  - La vente est la référence : un article est vendu si sa vente « achat-<id> » existe (ou s'il a été
 //    vendu par l'ancienne liaison, statut « vendu »). Le statut de l'achat suit, mais un échec réseau
 //    entre les deux écritures ne laisse jamais un état visible à moitié (voir sellArticle / cancelArticleSale).
-import type { Purchase } from './stock';
+import { dbToPurchase, type Purchase } from './stock';
 import type { Sale } from './sales';
 
 export const ARTICLE_SALE_PREFIX = 'achat-';
@@ -48,6 +48,15 @@ export function guessCategory(article: string): string {
 
 export const articleTitle = (p: Pick<Purchase, 'model' | 'article'>) => (p.model ? `${p.model} — ${p.article}` : p.article);
 
+/** Achat lié à une vente « achat-<id> » (undefined pour une vente saisie à la main ou de l'ancienne liaison). */
+export function purchaseOfSale<T extends { id: string }>(saleId: string, purchases: T[]): T | undefined {
+  const id = purchaseIdOfSale(saleId);
+  return id ? purchases.find((p) => p.id === id) : undefined;
+}
+
+/** Titre d'une vente : « Modèle — nom » d'après l'achat lié (à jour si le modèle a été complété depuis), sinon le titre enregistré. */
+export const saleTitle = (s: Pick<Sale, 'article'>, p?: Pick<Purchase, 'model' | 'article'>) => (p ? articleTitle(p) : s.article);
+
 /** Vente créée quand Khaled saisit le prix d'un article. */
 export function saleForArticle(p: Purchase, salePrice: number, date: string): Sale {
   return {
@@ -81,11 +90,17 @@ export type SellResult = { ok: true; already: boolean; warning?: string } | { ok
 const netMsg = (e: Err) => `Rien n'a été enregistré : ${e?.message || 'erreur inconnue'}. Vérifie ta connexion puis réessaie.`;
 
 /**
- * Enregistre la vente d'un article. 1) insert de la vente « achat-<id> » (une seule écriture, atomique) ;
- * 2) l'achat passe « vendu ». Si 2) échoue, l'article apparaît quand même vendu (la vente fait foi).
+ * Enregistre la vente d'un article. 0) T-039.1 : relit l'article en base (prix d'achat, modèle, taille…) pour que la
+ * vente copie ce qui est ENREGISTRÉ, jamais l'état affiché (périmé après une modification, un autre onglet ou un import) ;
+ * 1) insert de la vente « achat-<id> » (une seule écriture, atomique) ; 2) l'achat passe « vendu ».
+ * Si 2) échoue, l'article apparaît quand même vendu (la vente fait foi).
  */
-export async function sellArticle(db: Db, userId: string, p: Purchase, salePrice: number, date: string,
+export async function sellArticle(db: Db, userId: string, shown: Purchase, salePrice: number, date: string,
   toDb: (s: Sale, userId: string) => Record<string, unknown>): Promise<SellResult> {
+  const cur: { data: Record<string, unknown> | null; error: Err } = await db.from('purchases').select('*').eq('id', shown.id).maybeSingle();
+  if (cur.error) return { ok: false, error: netMsg(cur.error) };
+  if (!cur.data) return { ok: false, error: 'Article introuvable : recharge la page.' };
+  const p = dbToPurchase(cur.data);
   const sale = saleForArticle(p, salePrice, date);
   const ins: { error: Err } = await db.from('sales').insert(toDb(sale, userId));
   let already = false;
@@ -97,6 +112,30 @@ export async function sellArticle(db: Db, userId: string, p: Purchase, salePrice
   return up.error
     ? { ok: true, already, warning: 'Vente enregistrée ; le statut de l’article sera corrigé au prochain enregistrement.' }
     : { ok: true, already };
+}
+
+/** « 12,49 », « 12.49 € », « 0 » → nombre ≥ 0 ; vide, texte ou négatif → null (jamais 0 par défaut). */
+export function parsePurchasePrice(input: string): number | null {
+  const s = input.replace(/\s|€/g, '').replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  const n = Number(s);
+  return n < 100000 ? n : null;
+}
+
+/**
+ * Modifie un article du stock (prix d'achat, modèle, lien…). Vérifie qu'une ligne a bien été écrite (la base peut
+ * répondre « ok » sans rien modifier) et, si le prix d'achat change, le reporte sur la vente « achat-<id> » éventuelle
+ * pour que Stock et Ventes ne divergent jamais.
+ */
+export async function updatePurchase(db: Db, purchaseId: string, patch: Record<string, unknown>): Promise<SellResult> {
+  const r: { data: unknown[] | null; error: Err } = await db.from('purchases').update(patch).eq('id', purchaseId).select();
+  if (r.error) return { ok: false, error: netMsg(r.error) };
+  if (!r.data || r.data.length === 0) return { ok: false, error: 'Article introuvable : recharge la page.' };
+  if ('purchase_price' in patch) {
+    const s: { error: Err } = await db.from('sales').update({ purchase_price: patch.purchase_price }).eq('id', articleSaleId(purchaseId));
+    if (s.error) return { ok: true, already: false, warning: 'Prix d’achat enregistré ; la vente liée sera mise à jour au prochain enregistrement.' };
+  }
+  return { ok: true, already: false };
 }
 
 /** Modifie le prix (et la date) de la vente d'un article. */
