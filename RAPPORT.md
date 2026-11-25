@@ -1,5 +1,5 @@
 # Rapport — SellSync (projets/sellsync)
-Mis à jour : 2026-11-20 (T-034 validé chef de projet, en review)
+Mis à jour : 2026-11-25 (T-042 découpé, tickets T-042.1/.2 à faire)
 
 ## Fiche
 - **Pile** (d'après les livrables T-031 à T-034, état des lieux complet du code à faire) : Next.js 15 + TypeScript, Supabase (PostgREST, RLS), déployé sur Vercel (prod = `master`), IA Gemini côté serveur, import des mails Gmail via Apps Script → `api/import/mail`.
@@ -8,6 +8,9 @@ Mis à jour : 2026-11-20 (T-034 validé chef de projet, en review)
 - **État** : fonctionnel en mode démo (recette T-034.5) ; jamais vérifié sur vraies données (T-034.6, connexion de Khaled requise).
 
 ## Demandes de Khaled (la plus récente en haut)
+- 2026-11-25 · T-042 · 2 articles Shein du 24/11 (commande GSO1A828A0011ML) sans photo, nom tronqué (début perdu) → cause probable lue dans le code : `parseSheinOrder` ne garde que la dernière ligne du nom quand le texte brut le coupe, puis `sheinPhotoByAlt` ne retrouve pas l'alt ; repli `photos[k]` vide **non expliqué** (motif d'URL ou HTML absent ?) · fichiers visés : `app/lib/parseShein.ts`, `app/lib/importMail.ts` (journal), `scripts/verif-import.ts`, `supabase/correctif-T-042-noms-shein.sql` (proposé, non exécuté) · **in-progress** : T-042.1 (dev-fullstack) puis T-042.2 (QA), voir `hq/tasks.md`
+  - Ré-import du mail = photo rattrapée seulement (`fillPurchasePhoto`), **pas le nom** → nom : SQL ciblé (ancien nom dans le `WHERE`) ou bouton Modifier. 3 lignes en base (1 + 2 unités).
+  - ⚠️ Question à Khaled : 16,40 + 34,04 = 50,44 € (total payé) alors que la robe est en QTÉ 2 → « Prix unitaire » = peut-être le prix de la ligne. Si oui, la robe compte 68,08 € d'achat au lieu de 34,04. Parseur inchangé sur ce point sans sa décision.
 - 2026-11-21 · T-039 · prix d'achat passé à 5 € + noms avec modèle + fiche de vente → vente relit l'achat en base, prix d'achat validé et écriture vérifiée, champ Modèle (ajout/modification, « Modèle — nom » partout, pastille « Sans modèle »), fiche modale au clic dans Ventes · `sellArticle.ts`, `StockView.tsx`, `SalesList.tsx`, `SaleDetail.tsx`, `parseShein.ts` · `hq/outputs/dev/T-039.1` à `.3` · **review** + correctif majeur recette T-039.4 (titre des ventes lisible à 768 px, grille 1 colonne < 1280 px) (SQL de correction proposé, non exécuté ; cause non confirmée sur données réelles ; navigateur à tester par QA)
 - 2026-11-20 · rattrapage du stock Shein depuis le mail du 30/10 → fonction `rattraperShein()` ajoutée à `apps-script/Code.gs` (renvoie toutes les confirmations Shein depuis le 30/10, libellé ou non ; doublons ignorés par le serveur, commande + SKU + unité) · fichier : `apps-script/Code.gs` · **à lancer par Khaled** dans Google Apps Script
   - Décision Khaled (20/11) : désormais **toutes** les commandes Shein entrent seules en Stock ; Khaled supprime (corbeille) celles déjà saisies à la main et saisit les prix. Recherches Vinted retirées de `Code.gs`, `IMPORTER_SHEIN = true` par défaut. Ne pas relancer `rattraperShein()` après des suppressions : les articles supprimés reviendraient.
@@ -27,6 +30,7 @@ Mis à jour : 2026-11-20 (T-034 validé chef de projet, en review)
 - Aucun commit, push, checkout ni stash par les agents.
 
 ## Reste à faire
+- T-042 : T-042.1 (dev-fullstack) → T-042.2 (QA) → validation chef de projet → Khaled (mise en prod, ré-import du mail, SQL des noms, réponse sur le prix QTÉ 2). Utile : le mail Shein du 24/11 en « Télécharger le message » (.eml) pour confirmer la cause photo sur le vrai HTML.
 - Khaled : check-list T-034.6, variables Preview Vercel, accord commit/fusion `feat/auto-import-mail` ; B4/B5 sur un vrai mail Shein ; décision nettoyage des tables.
 - Tickets `todo` (après accord de Khaled sur T-034) : T-034.7 fin du design (dev-frontend) ; T-034.8 `today()` en date locale et T-034.9 nettoyage code mort (`/api/import/extract`, code Vinted) (dev-fullstack) ; T-034.10 recette + M1 script (testeur-qa).
 

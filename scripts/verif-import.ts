@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { parseVintedFinalized, parseVintedSold, parseAmount, findDate } from '../app/lib/parseVinted';
 import { matchScore } from '../app/lib/matchSale';
 import { importMail, legacyImportVinted, VINTED_IGNORED_REASON, mailFingerprint, resolveUserId, secretMatches, type PendingRow, type MailInput, type ImportDeps, type SoldNoticeRow, type PurchaseRow, type UnparsedRow } from '../app/lib/importMail';
-import { parseSheinOrder, sheinPhotos, sheinPhotoByAlt } from '../app/lib/parseShein';
+import { parseSheinOrder, sheinPhotos, sheinPhotoByAlt, splitModel } from '../app/lib/parseShein';
 import { sizeKey, sameSizeStock, type Purchase, type PendingSale } from '../app/lib/stock';
 
 let passed = 0;
@@ -504,6 +504,144 @@ const MAIL_NO_AMOUNT = ['La transaction est finalisée', 'Article : Pull marin',
     assert.equal(calls, 3, 'chaque unité est tentée malgré l’échec de la première');
     assert.equal(errors.length, 3, 'chaque échec est journalisé');
   });
+  // ══ T-042.1 : nom coupé sur plusieurs lignes (commande réelle GSO1A828A0011ML du 24/11/2026) ══
+  // En base : « d'hiver,Confortable,Tenue d'hiver pour femmes,Veste d'hiver » et « pour femmes, pour les fêtes et les
+  // rassemblements » = dernière ligne seulement → nom tronqué, photo par alt introuvable.
+  const ALORUH = "Aloruh Manteau court ajusté élégant à col montant gris foncé unicolore pour femmes,Manteau d'hiver pour femmes,Vêtement d'extérieur d'hiver,Confortable,Tenue d'hiver pour femmes,Veste d'hiver";
+  const SILQUEE = 'Silquee Robe longue élégante à taille cintrée et plissée de couleur unie pour femmes, pour les fêtes et les rassemblements';
+  const A_DET = 'SKU: sz260603182920861219751 TAILLE: Gris foncé-M QTÉ: 1 Prix unitaire: 16.4€';
+  const S_DET = 'SKU: sz260820161552087057453 TAILLE: Bleu marine-M QTÉ: 2 Prix unitaire: 34.04€';
+  const cut = (s: string, at: string) => { const i = s.indexOf(at); return [s.slice(0, i).trimEnd(), s.slice(i)]; };
+  const [A1, A2] = cut(ALORUH, "d'hiver,Confortable"); // coupure réelle déduite du nom enregistré
+  const [S1, S2] = cut(SILQUEE, 'pour femmes, pour les fêtes');
+  const HEAD = ['[image: SHEIN] Merci pour votre commande !', 'Numéro de commande: GSO1A828A0011ML | Montant total: 50.44€', 'Date de paiement : 24 Nov 2026'];
+  const FOOT = (total = '50.44') => ['Frais de port: 0.00€', `Sous-total: ${total}€`, `Total: ${total}€`, `Montant total: ${total}€`];
+  const VARIANTS: Record<string, string[]> = {
+    'texte réel sur une ligne': [`| | ${ALORUH} ${A_DET}`, `| | ${SILQUEE} ${S_DET}`],
+    '(a) fin du nom sur la ligne du SKU': [A1, `${A2} ${A_DET}`, S1, `${S2} ${S_DET}`],
+    '(b) cellules « | | » en tête de ligne': [`| | ${A1}`, `| | ${A2} | ${A_DET.replace(/ (TAILLE|QTÉ|Prix)/g, ' | $1')} |`, `| | ${S1}`, `| | ${S2} ${S_DET}`],
+    '(c) nom au-dessus, « SKU: » seul': [A1, A2, A_DET, ...cut(S1, 'et plissée'), S2, S_DET],
+    '(d) coupure juste après une virgule': [...cut(ALORUH, "Manteau d'hiver"), A_DET, `${cut(SILQUEE, 'pour les fêtes')[0]}`, `${cut(SILQUEE, 'pour les fêtes')[1]} ${S_DET}`],
+    '(e) en-têtes séparés juste avant le 1er article': ['Numéro de commande:', 'GSO1A828A0011ML', 'Montant total:', '50.44€', 'Mode de paiement : Carte bancaire', A1, `${A2} ${A_DET}`, S1, `${S2} ${S_DET}`],
+    '(f) 2e article collé au « Prix unitaire » du 1er': [A1, `${A2} ${A_DET} ${S1}`, `${S2} ${S_DET}`],
+  };
+  const realBody = (lines: string[], total = '50.44') => [...HEAD.map((l) => l.replace('50.44', total)), ...lines, ...FOOT(total)].join('\n');
+  const alt = (s: string) => s.replace(/'/g, '&#39;');
+  const REAL_HTML = '<img src="https://img.ltwebstatic.com/images3_ccc/logo.png" alt="SHEIN">'
+    + '<img alt="Pull col roulé torsadé pour femmes" src="https://img.ltwebstatic.com/v4/j/pi/suggestion.jpg">'
+    + `<img alt="${alt(ALORUH)}" src="https://img.ltwebstatic.com/v4/j/pi/aloruh.jpg">`
+    + `<img alt="${alt(SILQUEE)}" src="https://img.ltwebstatic.com/v4/j/pi/silquee.jpg">`;
+  const SHEIN_FROM = 'SHEIN <noreply@sheinnotice.com>';
+  // Champs d'en-tête ou de l'article précédent. Libellés avec « : » : « col montant » (Aloruh) et « taille cintrée »
+  // (Silquee) font partie des vrais noms.
+  const NOISE = /merci|commande|paiement|montant(?: total)?\s*:|date|total\s*:|sku\s*:|taille\s*:|qt[ée]\s*:|prix|€|\|/i;
+
+  for (const [label, lines] of Object.entries(VARIANTS)) {
+    await test(`T-042.1 commande réelle, ${label} : nom complet, modèle, photo, prix par unité`, () => {
+      const r = parseSheinOrder(SHEIN_SUBJECT, realBody(lines), '2026-11-24', REAL_HTML, SHEIN_FROM);
+      assert.ok(r.ok, JSON.stringify(r));
+      if (!r.ok) return;
+      assert.equal(r.order.orderNumber, 'GSO1A828A0011ML');
+      assert.equal(r.order.date, '2026-11-24');
+      assert.deepEqual(r.order.items.map((i) => [i.name, i.model, i.article, i.sku, i.color, i.size, i.quantity, i.unitPrice, i.photoUrl]), [
+        [ALORUH, 'Aloruh', ALORUH.slice('Aloruh '.length), 'sz260603182920861219751', 'Gris foncé', 'M', 1, 16.4, 'https://img.ltwebstatic.com/v4/j/pi/aloruh.jpg'],
+        [SILQUEE, 'Silquee', SILQUEE.slice('Silquee '.length), 'sz260820161552087057453', 'Bleu marine', 'M', 2, 17.02, 'https://img.ltwebstatic.com/v4/j/pi/silquee.jpg'],
+      ]);
+      // Sans HTML (pas de nom de référence) : nom reconstitué seul, ni en-tête ni fin de l'article précédent.
+      const s = parseSheinOrder(SHEIN_SUBJECT, realBody(lines), '2026-11-24', '', SHEIN_FROM);
+      assert.ok(s.ok, JSON.stringify(s));
+      if (!s.ok) return;
+      assert.deepEqual(s.order.items.map((i) => i.name), [ALORUH, SILQUEE]);
+      assert.ok(s.order.items.every((i) => !NOISE.test(i.name) && i.photoUrl === ''), JSON.stringify(s.order.items));
+    });
+  }
+  await test('T-042.1 nom de référence : alt qui se termine par la fin lue (nom lu incomplet) ou fin lue précédée de bruit', () => {
+    // Garde-fou de longueur atteint : la fin lue est complétée par le texte alternatif de Shein.
+    const long = Array.from({ length: 9 }, (_, i) => `mot${i} long pour remplir la ligne numéro ${i},`);
+    const body = [...HEAD, ...long, `fin du nom très long ${A_DET}`, ...FOOT('16.40')].join('\n');
+    const full = `Aloruh ${long.join(' ')} fin du nom très long`;
+    const html = `<img alt="${full}" src="https://img.ltwebstatic.com/v4/j/pi/long.jpg">`;
+    const r = parseSheinOrder(SHEIN_SUBJECT, body, '2026-11-24', html, SHEIN_FROM);
+    assert.ok(r.ok && r.order.items[0].name === full && r.order.items[0].photoUrl.endsWith('/long.jpg'), JSON.stringify(r));
+    const sans = parseSheinOrder(SHEIN_SUBJECT, body, '2026-11-24', '', SHEIN_FROM);
+    assert.ok(sans.ok && full.endsWith(sans.order.items[0].name) && sans.order.items[0].name.length <= 600, JSON.stringify(sans));
+    // Une ligne inconnue au-dessus du nom (titre de section) : l'alt, qui finit pareil, donne le nom exact.
+    const titre = [...HEAD, 'Articles de votre colis', A1, `${A2} ${A_DET}`, ...FOOT('16.40')].join('\n');
+    const t = parseSheinOrder(SHEIN_SUBJECT, titre, '2026-11-24', REAL_HTML, SHEIN_FROM);
+    assert.ok(t.ok && t.order.items[0].name === ALORUH, JSON.stringify(t));
+  });
+  await test('T-042.1 prix : « Prix unitaire » = prix de la ligne seulement si Σ prix lus = total et Σ prix × QTÉ ≠ total', () => {
+    const prices = (total: string) => {
+      const r = parseSheinOrder(SHEIN_SUBJECT, realBody(VARIANTS['(a) fin du nom sur la ligne du SKU'], total), '2026-11-24', REAL_HTML, SHEIN_FROM);
+      assert.ok(r.ok, JSON.stringify(r));
+      return r.ok ? r.order.items.map((i) => i.unitPrice) : [];
+    };
+    assert.deepEqual(prices('50.44'), [16.4, 17.02], 'mail réel : 16,40 + 34,04 = 50,44 € → 34,04 € = 2 × 17,02 €');
+    assert.deepEqual(prices('84.48'), [16.4, 34.04], 'total = Σ prix × QTÉ : vrai prix unitaire, inchangé');
+    assert.deepEqual(prices('45.00'), [16.4, 34.04], 'total qui ne correspond à rien (remise…) : inchangé');
+    // Toutes les quantités à 1 : rien à diviser (cas existant SHEIN_ONE inchangé).
+    const one = parseSheinOrder(SHEIN_SUBJECT, SHEIN_ONE, '2026-11-18', SHEIN_HTML_ONE, SHEIN_FROM);
+    assert.ok(one.ok && one.order.items[0].unitPrice === 57.41);
+  });
+  await test('T-042.1 import : 3 lignes (1 Aloruh + 2 Silquee à 17,02 €), noms complets, photos', async () => {
+    const before = db.purchases.length;
+    const r = await importMail(m2(SHEIN_SUBJECT, realBody(VARIANTS['(a) fin du nom sur la ligne du SKU']), 'g1', '2026-11-24', { html: REAL_HTML, from: SHEIN_FROM }), 'u4', deps);
+    assert.ok(r.status === 'inserted' && 'kind' in r && r.kind === 'shein_order' && r.inserted === 3, JSON.stringify(r));
+    assert.deepEqual(db.purchases.slice(before).map((p) => [p.model, p.article.slice(0, 20), p.unit_index, p.purchase_price, p.photo_url?.split('/').pop()]), [
+      ['Aloruh', 'Manteau court ajusté', 1, 16.4, 'aloruh.jpg'],
+      ['Silquee', 'Robe longue élégante', 1, 17.02, 'silquee.jpg'],
+      ['Silquee', 'Robe longue élégante', 2, 17.02, 'silquee.jpg'],
+    ]);
+  });
+  await test('T-042.1 photo : alt tolérant (virgules, espaces, « … » de Shein), repli par ordre seulement sans ambiguïté', () => {
+    // Alt avec espaces autour des virgules et tronqué par Shein (« … ») : retrouvé.
+    const tol = `<img alt="${ALORUH.replace(/,/g, ' , ').slice(0, 120)}…" src="//img.ltwebstatic.com/v4/j/pi/t.jpg">`;
+    assert.equal(sheinPhotoByAlt(tol, ALORUH), 'https://img.ltwebstatic.com/v4/j/pi/t.jpg');
+    // Nom lu = fin du vrai nom (ancien bug) : l'alt complet se termine par ce nom → photo retrouvée.
+    assert.equal(sheinPhotoByAlt(REAL_HTML, A2), 'https://img.ltwebstatic.com/v4/j/pi/aloruh.jpg');
+    const noAlt = (n: number) => Array.from({ length: n }, (_, i) => `<img src="//img.ltwebstatic.com/v4/j/pi/p${i}.jpg">`).join('');
+    const parse = (html: string) => {
+      const r = parseSheinOrder(SHEIN_SUBJECT, realBody(VARIANTS['(a) fin du nom sur la ligne du SKU']), '2026-11-24', html, SHEIN_FROM);
+      assert.ok(r.ok, JSON.stringify(r));
+      return r.ok ? r.order.items.map((i) => i.photoUrl.split('/').pop() ?? '') : [];
+    };
+    assert.deepEqual(parse(noAlt(2)), ['p0.jpg', 'p1.jpg'], 'autant de photos que d’articles sans photo : ordre');
+    assert.deepEqual(parse(noAlt(3)), ['', ''], 'plus de photos que d’articles sans photo : aucune (mieux vaut le cube)');
+    const oneAlt = `<img alt="${alt(SILQUEE)}" src="//img.ltwebstatic.com/v4/j/pi/s.jpg">`;
+    assert.deepEqual(parse(oneAlt + noAlt(1)), ['p0.jpg', 's.jpg'], '1 trouvée par alt, 1 photo restante pour 1 article : ordre');
+    assert.deepEqual(parse(oneAlt + noAlt(2)), ['', 's.jpg'], '1 trouvée par alt, 2 restantes pour 1 article : rien');
+  });
+  await test('T-042.1 article sans photo : console.warn de diagnostic (commande, SKU, compteurs, rien du contenu)', async () => {
+    const warns: string[] = [];
+    const orig = console.warn;
+    console.warn = (...a: unknown[]) => { warns.push(a.map(String).join(' ')); };
+    try {
+      await importMail(m2(SHEIN_SUBJECT, realBody(VARIANTS['(a) fin du nom sur la ligne du SKU']), 'g2', '2026-11-24',
+        { html: '<img src="//img.ltwebstatic.com/v4/j/pi/x.jpg"><img src="//img.ltwebstatic.com/v4/j/pi/y.jpg"><img src="//img.ltwebstatic.com/v4/j/pi/z.jpg">', from: SHEIN_FROM }), 'u5', deps);
+    } finally { console.warn = orig; }
+    assert.equal(warns.length, 2, JSON.stringify(warns));
+    assert.ok(warns[0].includes('GSO1A828A0011ML') && warns[0].includes('sz260603182920861219751') && warns[0].includes('3 photo'), warns[0]);
+    assert.ok(warns.every((w) => !/Manteau|Robe|Aloruh|Silquee/.test(w)), 'aucun nom ni contenu du mail dans le journal');
+  });
+  await test('T-042 vrai HTML du 24/11 : photos « dps » et « smartflow » sans alt, repli par ordre', () => {
+    // Balises <img> exactes du mail réel GSO1A828A0011ML (logo, 2 photos produits, pixel de suivi).
+    const P1 = 'https://img.ltwebstatic.com/v4/j/dps/PS202610172114/2bfddd79964b92664748cd52bc3f59314df228f59534c9b7ade4f34ab83e9b67_thumbnail_220x293.jpg';
+    const P2 = 'http://img.ltwebstatic.com/v4/j/smartflow/2026/09/03/e8/17884239379f20a82d6c29a4e896a7b30c04059350_thumbnail_220x293.jpg';
+    const html = '<img src="https://shein.ltwebstatic.com/advertise/shein/ru/images_sheIn/SheIn_logo1.png" alt="SHEIN">'
+      + `<img src="${P1}" alt=""><img src="${P2}" alt="">`
+      + '<img src="https://u25492214.ct.sendgrid.net/wf/open?upn=u001.x" alt="">';
+    assert.deepEqual(sheinPhotos(html), [P1, P2.replace('http://', 'https://')]);
+    const r = parseSheinOrder(SHEIN_SUBJECT, realBody(VARIANTS['(a) fin du nom sur la ligne du SKU']), '2026-11-24', html, SHEIN_FROM);
+    assert.ok(r.ok, JSON.stringify(r));
+    if (!r.ok) return;
+    assert.deepEqual(r.order.items.map((i) => i.photoUrl), [P1, P2.replace('http://', 'https://')]);
+  });
+
+  await test('T-042.1 modèles Aloruh et Silquee reconnus', () => {
+    assert.deepEqual(splitModel('Aloruh Manteau court ajusté'), { model: 'Aloruh', article: 'Manteau court ajusté' });
+    assert.deepEqual(splitModel('SHEIN Silquee Robe longue'), { model: 'Silquee', article: 'Robe longue' });
+  });
+
   await test('file de révision : stock de même taille seulement, tailles normalisées', () => {
     assert.equal(sizeKey('M / 38 / 10'), 'M');
     assert.equal(sizeKey('taille xl'), 'XL');

@@ -50,6 +50,18 @@ function installer() {
   importerVentes(); // premier passage tout de suite
 }
 
+/**
+ * HTML envoyé pour les photos (limite serveur : 400 000 caractères). Un mail plus long était coupé et les photos des
+ * articles, placées après la coupure, perdues (T-042). Dans ce cas seulement, on n'envoie que les balises <img> et les
+ * images Shein en « url(…) » : c'est tout ce que le serveur lit. Mail normal : HTML complet, comme avant.
+ */
+function htmlPourPhotos(html) {
+  if (html.length <= 400000) return html;
+  var bouts = html.match(/<img\b[^>]*>|url\([^)]*ltwebstatic[^)]*\)/gi) || [];
+  console.log('SellSync : HTML Shein de ' + html.length + ' caractères, ' + bouts.length + ' image(s) gardée(s).');
+  return bouts.join('\n').slice(0, 400000);
+}
+
 /** Le message correspond-il à la recherche ? (évite d'envoyer les autres mails du fil) */
 function correspond(kind, subject, body) {
   var t = subject + '\n' + body;
@@ -94,7 +106,7 @@ function importerVentes() {
           body: body.slice(0, 50000),
           receivedDate: Utilities.formatDate(msg.getDate(), tz, 'yyyy-MM-dd'),
         };
-        if (s.kind === 'shein') payload.html = (msg.getBody() || '').slice(0, 400000); // photos des articles
+        if (s.kind === 'shein') payload.html = htmlPourPhotos(msg.getBody() || ''); // photos des articles
         var res = UrlFetchApp.fetch(WEBHOOK_URL, {
           method: 'post',
           contentType: 'application/json',

@@ -323,6 +323,13 @@ async function importShein(m: MailInput, userId: string, deps: ImportDeps): Prom
   let inserted = 0;
   let duplicates = 0;
   for (const it of o.items) {
+    // T-042.1 : diagnostic dans les journaux Vercel (compteurs seulement, aucun contenu du mail).
+    if (!it.photoUrl) {
+      const d = o.photoDiag;
+      console.warn(`photo Shein introuvable (commande ${o.orderNumber}, SKU ${it.sku}) : ${d.photos} photo(s) produit, `
+        + `${d.alts} texte(s) alternatif(s), ${o.items.length} article(s), HTML ${d.htmlLength ? `${d.htmlLength} caractères` : 'absent'}`
+        + (d.htmlLength >= 400000 ? ' (limite atteinte : HTML probablement coupé, voir htmlPourPhotos dans Code.gs)' : ''));
+    }
     for (let u = 1; u <= it.quantity; u++) {
       const row: PurchaseRow = {
         user_id: userId, date: o.date, article: it.article || it.name, model: it.model || null,
