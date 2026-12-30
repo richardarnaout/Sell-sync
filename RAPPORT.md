@@ -42,3 +42,5 @@ En ligne depuis le 20/11 (commit `6afcc01` sur `master`, Vercel production Ready
 - **Aperçus Vercel** en erreur : cocher « Preview » sur les variables Supabase et IA (Vercel → Settings → Environment Variables).
 - **T-034.9** (supprimer `/api/import/extract` et l'ancien code Vinted) : attend l'accord de Khaled.
 - Gmail : retirer le libellé « SellSync » des mails Shein « Confirmation de votre commande » (< 30 jours) pour récupérer les photos manquantes.
+
+- 2026-12-30 · Stock : date d’achat Shein (lue dans le mail) en bas à droite de chaque article, et bouton discret « Dupliquer » (copie datée du jour, sans numéro de commande, SKU gardé) · `StockView.tsx`, `stock.ts`, `scripts/verif-dupliquer.mjs`. Le code en ligne du 24/12 a été récupéré depuis Vercel et remis sur GitHub.
