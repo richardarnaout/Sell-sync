@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Package, Trash2, EyeOff, Boxes, Plus, Pencil, ExternalLink, Check, X, Undo2, Wand2 } from 'lucide-react';
+import { Package, Trash2, EyeOff, Boxes, Plus, Pencil, ExternalLink, Check, X, Undo2, Wand2, Copy } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
-import { Purchase, purchaseToDb, sheinLink, ageDays } from '../lib/stock';
+import { Purchase, purchaseToDb, duplicatePurchase, sheinLink, ageDays } from '../lib/stock';
 import { itemPrice, relaunch, RELAUNCH_DAYS } from '../lib/insights';
 import { cleanArticle } from '../lib/articleName';
 import { missingPurchase, saleProfit } from '../lib/dashboard';
@@ -75,6 +75,15 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
     const r = await updatePurchase(supabase, p.id, { status: 'ignore' });
     setBusy(null);
     if (!r.ok) { fail(p.id, r.error); return; }
+    onChange();
+  }
+  // Même article recommandé depuis un autre téléphone (son mail Shein n'arrive pas ici) : une nouvelle ligne en stock.
+  async function duplicate(p: Purchase) {
+    if (busy) return;
+    setBusy(p.id); setRowErr(null);
+    const r = await supabase.from('purchases').insert(purchaseToDb(duplicatePurchase(p, crypto.randomUUID(), now), userId));
+    setBusy(null);
+    if (r.error) { fail(p.id, 'Article non dupliqué : ' + r.error.message + '.'); return; }
     onChange();
   }
   async function remove(p: Purchase) {
@@ -298,7 +307,7 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
                 ); })()}
               </div>
               <p className="text-xs text-white/60 mt-0.5">
-                {p.size && <>taille {p.size} · </>}{p.color && <>{p.color} · </>}acheté le {day(p.date)}
+                {[p.size && `taille ${p.size}`, p.color].filter(Boolean).join(' · ')}
                 {!isSold && (() => { const d = ageDays(p.date, now); const c = d > 60 ? '#fca5a5' : d > 30 ? '#fcd34d' : '#6ee7b7'; return <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-xs font-bold" style={{ background: c + '22', color: c }}>{d} j</span>; })()}
               </p>
               {p.sku && <p className="text-xs text-white/55 mt-0.5 font-mono">SKU {p.sku}{p.orderNumber && <> · commande {p.orderNumber}</>}</p>}
@@ -352,6 +361,10 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
                 className={iconBtn} style={{ background: 'rgba(255,255,255,0.04)' }}>
                 <Pencil className="w-3.5 h-3.5" />
               </button>
+              <button onClick={() => duplicate(p)} disabled={busy === p.id} title="Dupliquer l'article (acheté aujourd'hui)" aria-label="Dupliquer l'article"
+                className={`${iconBtn} !text-white/40 hover:!text-white/70`}>
+                <Copy className="w-3.5 h-3.5" />
+              </button>
               <button onClick={() => ignore(p)} disabled={busy === p.id} title="Pas pour la revente" aria-label="Pas pour la revente"
                 className={iconBtn} style={{ background: 'rgba(255,255,255,0.04)' }}>
                 <EyeOff className="w-3.5 h-3.5" />
@@ -373,6 +386,7 @@ export default function StockView({ userId, purchases, sales, onChange, filter, 
                 <Undo2 className="w-3.5 h-3.5" /> Annuler la vente
               </button>
             </div>}
+            <p className="w-full text-right text-xs text-white/55" data-bought>Acheté le {day(p.date)}</p>
           </Card>
           );
         })}

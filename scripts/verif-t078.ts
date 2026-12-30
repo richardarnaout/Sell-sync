@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { parseSheinOrder, splitModel } from '../app/lib/parseShein';
 import { knownProfit, parseSalesCSV, salesToCSV, dbToSale, type Sale } from '../app/lib/sales';
-import { dbToPurchase, type Purchase } from '../app/lib/stock';
+import { dbToPurchase, type Purchase, duplicatePurchase } from '../app/lib/stock';
 import { guessCategory } from '../app/lib/articleName';
 import { applyClean, cleanupRows, retype, undoClean } from '../app/lib/cleanup';
 import { earners, goalProgress, identicalSales, parseGoal, priceHint, relaunch, surelyDistinct } from '../app/lib/insights';
@@ -105,6 +105,11 @@ test('A : vendre un article au nom encore brut ne recopie pas le bloc vendeur', 
   const p = { id: 'x', article: 'Vendu par: BOUTIQUE EXEMPLE CO., LIMITED ;1 Example Street, Dublin 2, D02 XX00, Ireland ;contact@exemple.test ;+35300000000 NOVVYNE Robe élégante, coupe trapèze', model: '', size: 'M', purchasePrice: 10 } as Purchase;
   const s = saleForArticle(p, 25, '2026-12-22');
   assert.equal(s.article, 'NOVVYNE — Robe élégante, coupe trapèze'); assert.equal(s.category, 'Robes'); assert.equal(saleTitle(s, p), s.article);
+});
+test('Dupliquer : date du jour, sans numéro de commande, SKU et photo gardés', () => {
+  const p = { id: 'x', date: '2026-11-24', article: 'Robe', model: 'NOVVYNE', color: 'Noir', size: 'M', purchasePrice: 12.5, sku: 'sz1', orderNumber: 'GSO1', status: 'vendu', photoUrl: 'https://img.ltwebstatic.com/a.jpg' } as Purchase;
+  assert.deepEqual(duplicatePurchase(p, 'y', '2026-12-30'), { ...p, id: 'y', date: '2026-12-30', orderNumber: '', status: 'en_stock' });
+  assert.equal(p.orderNumber, 'GSO1');
 });
 test('CSV : Excel français, formule neutralisée, retour identique', () => {
   const src = [V('a', { article: 'Robe "été", col V ; bleue', purchasePrice: 12.49, salePrice: 24.9 }), V('b', { article: '=1+1' })];

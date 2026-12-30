@@ -1,6 +1,6 @@
 /** T-078, tour 4 : mois et années (Ventes, accueil, Analyse). Données inventées. Lancer : npm run verif:periodes. Aucun réseau. */
 import assert from 'node:assert/strict';
-import { bestOfYear, cumulatedYears, gapWithLastMonth, lastMonths, monthName, rebuy, salesOfYear, shiftMonth, yearMonths, yearsOf } from '../app/lib/periods';
+import { bestOfYear, cumulatedYears, gapWithLastMonth, lastMonths, monthName, rebuyAdvice, salesOfYear, shiftMonth, yearMonths, yearsOf } from '../app/lib/periods';
 import { totals, salesOfMonth } from '../app/lib/dashboard';
 import { dbToSale, type Sale } from '../app/lib/sales';
 import { dbToPurchase } from '../app/lib/stock';
@@ -79,9 +79,9 @@ test('à racheter : 3 ventes au moins, gain moyen positif, perso et sans prix d�
   const l = [...[1, 2, 3].map((d) => sale(`2026-05-0${d}`, 20, 10)), sale('2026-05-04', 90, 0), sale('2026-05-05', 90, 0, { isPersonal: true }),
     sale('2026-05-06', 30, 10, { size: 'L' }), sale('2026-05-07', 30, 10, { size: 'L' }), ...[1, 2, 3].map((d) => sale(`2026-06-0${d}`, 5, 10, { size: 'S' })), ...[1, 2, 3].map((d) => sale(`2026-06-0${d}`, 25, 10, { size: '', category: 'Hauts' }))];
   const p = [dbToPurchase({ id: 'p1', user_id: 'u', date: '2026-06-01', article: 'Robe longue', size: 'm', purchase_price: 9 }), dbToPurchase({ id: 'p2', user_id: 'u', date: '2026-06-01', article: 'Robe longue', size: 'L', purchase_price: 9 })];
-  const r = rebuy(l, l, p); assert.equal(r.length, 1); assert.deepEqual([r[0].category, r[0].size, r[0].count, r[0].inStock], ['Robes', 'M', 3, 1]); near(r[0].avg, 10);
+  const r = rebuyAdvice(l, p, '2026-06-10').categories.filter((x) => x.verdict === 'racheter'); assert.equal(r.length, 1); assert.deepEqual([r[0].category, r[0].size, r[0].sold, r[0].inStock], ['Robes', 'M', 4, 1]); assert.equal(r[0].profitN, 3); near(r[0].profit!, 10);
 });
-test('à racheter : pas assez de ventes, aucun conseil', () => assert.deepEqual(rebuy([sale('2026-05-01', 20, 5)], [], []), []));
+test('à racheter : pas assez de ventes, aucun conseil', () => assert.ok(rebuyAdvice([sale('2026-05-01', 20, 5)], [], '2026-06-10').categories.every((x) => x.verdict === 'attendre')));
 test('noms de mois', () => { assert.equal(monthName('2026-01'), 'Janvier'); assert.equal(monthName('2026-12'), 'Décembre'); assert.equal(salesOfMonth(S, '2026-08').length, 0); });
 
 console.log(`\n${passed} tests OK, ${failed} en échec`);

@@ -40,6 +40,14 @@ export function purchaseToDb(p: Purchase, userId: string) {
     ...(p.sheinUrl ? { shein_url: p.sheinUrl } : {}),
   };
 }
+/**
+ * Copie d'un article recommandé : achetée le jour de la copie, de nouveau en stock.
+ * Le numéro de commande n'est pas repris (autre commande, et la base refuse deux fois commande + SKU) ; le SKU l'est,
+ * pour que « Quoi racheter » reconnaisse le même article.
+ */
+export function duplicatePurchase(p: Purchase, id: string, today: string): Purchase {
+  return { ...p, id, date: today, orderNumber: '', status: 'en_stock' };
+}
 export function dbToPurchase(r: any): Purchase {
   return {
     id: r.id, date: r.date, article: r.article, model: r.model || '',
