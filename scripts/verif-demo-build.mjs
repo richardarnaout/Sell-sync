@@ -42,7 +42,7 @@ for (const m of MARKERS) {
   else console.log(`ok - « ${m} » absent des ${all.length} fichiers compilés`);
 }
 // Témoin positif : la recherche voit bien le code de l'app.
-for (const control of ['VINTED ACCOUNTING', 'Bénéfice net du mois']) {
+for (const control of ['Suivi de ventes Vinted', 'Fixer mon objectif du mois']) {
   if (!text.some(([, t]) => found(t, control))) { console.error(`ÉCHEC - témoin « ${control} » introuvable : la recherche ne prouve rien`); bad++; }
   else console.log(`ok - témoin « ${control} » trouvé (la recherche porte bien sur le code de l'app, accents compris)`);
 }

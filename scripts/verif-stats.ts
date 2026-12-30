@@ -78,13 +78,13 @@ test('catégories, articles, tailles, jours', () => {
 });
 
 test('suggestions', () => {
-  assert.deepEqual(buildSuggestions(SALES.slice(0, 2), [], byDayOfWeek([]), [], [], []), []);
+  assert.deepEqual(buildSuggestions(SALES.slice(0, 2), [], byDayOfWeek([]), [], []), []);
   const bm = groupByMonth(SALES);
-  const sug = buildSuggestions(SALES, topArticles(SALES), byDayOfWeek(SALES), byCategory(SALES), bm, topSizes(SALES));
+  const sug = buildSuggestions(SALES, topArticles(SALES), byDayOfWeek(SALES), bm, topSizes(SALES));
   const titles = sug.map(s => s.title);
   assert.ok(titles.includes('Article phare à relancer'));
-  assert.ok(titles.includes('Timing idéal pour publier'));
-  assert.ok(sug.find(s => s.title === 'Timing idéal pour publier')!.body.includes('samedi'));
+  assert.ok(titles.includes('Ton jour le plus actif'));
+  assert.ok(sug.find(s => s.title === 'Ton jour le plus actif')!.body.includes('samedi'));
 });
 
 test('objectif de vente (date fixée)', () => {

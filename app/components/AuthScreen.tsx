@@ -49,7 +49,7 @@ export default function AuthScreen() {
           <h1 className="text-2xl font-bold text-white tracking-tight">
             Sell<span style={{ background:'linear-gradient(90deg,#6366f1,#a78bfa)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Sync</span>
           </h1>
-          <p className="text-xs text-white/55 mt-1 font-medium tracking-widest">VINTED ACCOUNTING</p>
+          <p className="text-xs text-white/55 mt-1 font-medium ">Suivi de ventes Vinted</p>
         </div>
 
         {/* Card */}

@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "jsx": "react-jsx",
     "target": "es2020",
     "module": "commonjs",
     "moduleResolution": "node",
@@ -9,5 +10,5 @@
     "outDir": "../.verif",
     "rootDir": ".."
   },
-  "files": ["verif-import.ts", "verif-stats.ts", "verif-ia.ts", "verif-demo.ts"]
+  "files": ["verif-import.ts", "verif-stats.ts", "verif-ia.ts", "verif-demo.ts", "verif-t078.ts", "verif-chiffres.ts", "verif-periodes.ts"]
 }

@@ -336,6 +336,7 @@ async function importShein(m: MailInput, userId: string, deps: ImportDeps): Prom
         color: it.color || null, size: it.size || null, purchase_price: it.unitPrice,
         sku: it.sku, order_number: o.orderNumber, unit_index: u, photo_url: it.photoUrl || null,
         source_account: m.account.toLowerCase(), status: 'en_stock',
+        ...(it.productUrl ? { shein_url: it.productUrl } : {}),
       };
       const r = await deps.insertPurchase(row);
       if (r === 'inserted') inserted++;

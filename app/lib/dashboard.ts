@@ -16,6 +16,7 @@ export const saleProfit = (s: SaleLite) => s.isPersonal ? 0 : s.salePrice - s.pu
 
 export interface Totals {
   count: number; revenue: number; profit: number; margin: number; missing: number;
+  knownRevenue: number; // T-078 : CA des ventes au prix d'achat connu, le seul qui sert à la marge (affiché à côté d'elle)
   // T-028 : revente (achats Shein) et ventes perso séparées ; count/revenue ci-dessus restent globaux.
   resale: { count: number; revenue: number; profit: number; margin: number };
   perso: { count: number; revenue: number };
@@ -32,7 +33,7 @@ export function totals(sales: SaleLite[]): Totals {
   }
   const margin = knownRevenue > 0 ? (profit / knownRevenue) * 100 : 0;
   return {
-    count: sales.length, revenue, profit, margin, missing,
+    count: sales.length, revenue, profit, margin, missing, knownRevenue,
     resale: { count: sales.length - persoCount, revenue: revenue - persoRevenue, profit, margin },
     perso: { count: persoCount, revenue: persoRevenue },
   };

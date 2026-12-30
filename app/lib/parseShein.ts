@@ -11,6 +11,9 @@
  * « d'hiver,Confortable,… SKU: … ») → le nom est reconstitué en remontant au-dessus du « SKU: ».
  */
 import { cleanLines, fold, labelValue, parseAmount, findDate, imageAlts } from './parseVinted';
+import { cleanName, splitModel, stripSellerBlocks, SELLER_MARK } from './articleName';
+
+export { splitModel, KNOWN_MODELS } from './articleName';
 
 /** Marque posée devant un nom tiré d'un « [image: …] » collé au SKU : ce nom est complet, on ne remonte pas au-dessus. */
 const ALT_NAME = '\u0001';
@@ -88,6 +91,8 @@ function readName(lines: string[], skuLine: number, before: string): { name: str
   let walked = false;
   if (!head.stop) {
     for (let i = skuLine - 1, n = 0; i >= 0 && n < NAME_MAX_LINES; i--, n++) {
+      // T-078 : bloc vendeur retiré. Il précède le nom (on s'arrête) ou le sépare du « SKU: » (on continue).
+      if (lines[i] === SELLER_MARK) { if (parts.length) break; continue; }
       const { part, stop } = nameFragment(lines[i], true);
       if (part) {
         if (parts.join(' ').length + part.length > NAME_MAX_CHARS) break;
@@ -124,6 +129,7 @@ export interface SheinItem {
   quantity: number;
   unitPrice: number; // euros
   photoUrl: string; // '' si le HTML n'a pas été transmis
+  productUrl: string; // lien produit autour de la photo ; '' si le mail n'en contient pas
 }
 
 export interface SheinOrder {
@@ -228,6 +234,24 @@ function sheinImages(html: string): { alt: string; src: string }[] {
 }
 
 /**
+ * Lien produit : le href qui entoure la photo de l'article. Seulement https, domaine shein, page produit (« -p-123 »),
+ * sans les paramètres de suivi. Un lien de suivi, de commande ou de bannière, ou deux liens différents : rien.
+ */
+export function sheinProductLink(html: string, photoUrl: string): string {
+  if (!photoUrl) return '';
+  const found = new Set<string>();
+  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    if (!(m[2].match(/<img\b[^>]*>/gi) ?? []).some((tag) => sheinImages(tag)[0]?.src === photoUrl)) continue;
+    const href = decodeEntities(m[1].match(/\shref\s*=\s*(?:"([^"]*)"|'([^']*)')/i)?.slice(1).find(Boolean) ?? '').trim();
+    try {
+      const u = new URL(href), host = u.hostname.toLowerCase();
+      if (u.protocol === 'https:' && !u.username && (host === 'shein.com' || host.endsWith('.shein.com')) && /-p-\d+/.test(u.pathname)) found.add(u.origin + u.pathname);
+    } catch { /* href relatif ou illisible : rien */ }
+  }
+  return found.size === 1 ? Array.from(found)[0] : '';
+}
+
+/**
  * Nom de référence (texte exact de Shein) pris dans un texte alternatif, quand il correspond au nom lu :
  * - égalité (après normalisation) ;
  * - l'alt se termine par le nom lu : le début du nom a été perdu (garde-fou atteint, coupure inattendue) ;
@@ -249,27 +273,6 @@ function referenceName(read: string, walked: boolean, alts: string[], taken: Set
   return cands.size === 1 ? Array.from(cands.values())[0] : read;
 }
 
-/** Marques/séries Shein connues (T-039.2) : reconnues en début de nom, avec ou sans « SHEIN » devant. À compléter au fil des achats. */
-export const KNOWN_MODELS = ['Firerie', 'Elengza', 'Rafferiza', 'Unadoll', 'Modely', 'Frenchy', 'Aloruh', 'Silquee'];
-
-/** « SHEIN EZwear Manteau… » → modèle « SHEIN EZwear » ; « Firerie Robe… » → modèle « Firerie » ; « SHEIN Manteau… » → « SHEIN ». */
-export function splitModel(name: string): { model: string; article: string } {
-  const known = (w: string) => KNOWN_MODELS.find((k) => k.toLowerCase() === w.toLowerCase());
-  const words = name.trim().split(/\s+/);
-  // Marque connue en tête (après un éventuel « SHEIN ») : c'est le modèle, le reste est le nom.
-  const at = words[0]?.toUpperCase() === 'SHEIN' ? 1 : 0;
-  const brand = words[at] && words.length > at + 1 ? known(words[at]) : undefined;
-  if (brand) return { model: brand, article: words.slice(at + 1).join(' ') };
-  const m = name.match(/^(SHEIN)\s+(\S+)\s+(.+)$/);
-  if (!m) return { model: '', article: name };
-  // Sous-marque = mot en casse mixte ou tout en capitales (EZwear, PETITE, LUNE…), pas un nom commun.
-  const sub = m[2];
-  if (/^[A-Z0-9]{2,}$/.test(sub) || /^[A-Za-z]+[A-Z][a-z]*$/.test(sub) && /[A-Z]/.test(sub.slice(1))) {
-    return { model: `SHEIN ${sub}`, article: m[3] };
-  }
-  return { model: 'SHEIN', article: `${sub} ${m[3]}` };
-}
-
 /** « Gris pâle-XL » → couleur « Gris pâle », taille « XL » (dernier tiret). Sans tiret : taille seule. */
 export function splitColorSize(raw: string): { color: string; size: string } {
   const v = raw.trim();
@@ -284,7 +287,7 @@ export function splitColorSize(raw: string): { color: string; size: string } {
  */
 export function parseSheinOrder(subject: string, body: string, receivedDate: string, html = '', from = ''): SheinParseResult {
   if (!isSheinOrderMail(subject, body, from)) return { ok: false, reason: 'not_shein_order' };
-  const lines = cleanLines(keepAltBeforeSku(body));
+  const lines = cleanLines(stripSellerBlocks(keepAltBeforeSku(body)));
   const text = lines.join('\n');
 
   const orderNumber =
@@ -314,7 +317,7 @@ export function parseSheinOrder(subject: string, body: string, receivedDate: str
 
     // Nom : lu en remontant au-dessus du « SKU: » (T-042.1), remplacé par le texte exact de Shein s'il correspond.
     const read = reads[k];
-    const name = read.fromAlt ? read.name : referenceName(read.name, read.walked, alts, taken);
+    const name = cleanName(read.fromAlt ? read.name : referenceName(read.name, read.walked, alts, taken));
     const tailleRaw = seg.match(/TAILLE\s*:\s*(.+?)\s*(?=QT[ÉEée]\s*:|Prix unitaire|$)/i)?.[1] ?? '';
     const qty = Number(seg.match(/QT[ÉEée]\s*:\s*(\d+)/i)?.[1] ?? '1') || 1;
     const unitPrice = parseAmount(seg.match(/Prix unitaire\s*:\s*([^A-Za-z]*?\d[\d\s.,]*)/i)?.[1] ?? '');
@@ -324,6 +327,7 @@ export function parseSheinOrder(subject: string, body: string, receivedDate: str
       name, model, article, sku: hit[1], color, size, quantity: qty,
       unitPrice: Number.isFinite(unitPrice) ? unitPrice : NaN,
       photoUrl: html ? sheinPhotoByAlt(html, name) : '',
+      productUrl: '',
     };
   });
 
@@ -333,6 +337,8 @@ export function parseSheinOrder(subject: string, body: string, receivedDate: str
   const withoutPhoto = items.filter((it) => !it.photoUrl);
   const freePhotos = photos.filter((p) => !items.some((it) => it.photoUrl === p));
   if (withoutPhoto.length && freePhotos.length === withoutPhoto.length) withoutPhoto.forEach((it, i) => { it.photoUrl = freePhotos[i]; });
+
+  for (const it of items) it.productUrl = sheinProductLink(html, it.photoUrl);
 
   const priceMode = detectLinePrices(lines, items);
   if (priceMode === 'line') for (const it of items) it.unitPrice = Math.round((it.unitPrice / it.quantity) * 100) / 100;

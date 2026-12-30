@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticate, readJson, fetchAll, failure } from '../../../lib/ai';
 import { suggestPrice } from '../../../lib/aiStats';
+import { effectiveCategory } from '../../../lib/insights';
 import { dbToSale } from '../../../lib/sales';
 
 export const runtime = 'nodejs';
 
-// POST { category, size?, purchase_price? } -> { median, low, high, n, profit }
+// POST { category, size?, purchase_price? } -> PriceAdvice (lib/price.ts)
 // 100 % code (médiane des ventes comparables en base) : aucun appel IA, pas de quota.
 export async function POST(req: NextRequest) {
   const auth = await authenticate(req);
@@ -23,6 +24,6 @@ export async function POST(req: NextRequest) {
   }
   try {
     const rows = await fetchAll((f, t) => auth.db.from('sales').select('*').range(f, t));
-    return NextResponse.json(suggestPrice(rows.map(dbToSale), category, size, purchase));
+    return NextResponse.json(suggestPrice(rows.map(dbToSale).map((s) => ({ ...s, category: effectiveCategory(s) })), category, size, purchase));
   } catch (e) { return failure(e); }
 }

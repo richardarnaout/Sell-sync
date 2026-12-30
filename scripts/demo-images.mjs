@@ -22,6 +22,7 @@ const ITEMS = [
   ['jupe-02', '#1f2937', '#9ca3af', 'jupe'],
   ['ensemble-01', '#be123c', '#fda4af', 'robe'],
   ['manteau-01', '#57534e', '#a8a29e', 'manteau'],
+  ['robe-08', '#e8955b', '#fbceb1', 'robe'],
   ['robe-07', '#4c1d95', '#a78bfa', 'robe'],
 ];
 

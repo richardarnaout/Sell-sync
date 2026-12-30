@@ -88,14 +88,14 @@ const reset = (purchases: Purchase[] = []) => {
   // ── calculs purs ──
   await test('prix : médiane catégorie+taille, fourchette, bénéfice', () => {
     const r = suggestPrice(SALES, 'Bas', 'M', 5); // comparables Bas M : 20, 25, 30 (perso exclu)
-    assert.deepEqual(r, { median: 25, low: 22.5, high: 27.5, n: 3, profit: 18 }); // 25 - 5 - frais médians 2
+    assert.deepEqual(r, { advised: 25, median: 25, low: 22.5, high: 27.5, n: 3, basis: 'jupes et pantalons en M', profit: 18, min: 12, weak: false, reached: 3 }); // 25 - 5 - frais médians 2 ; minimum 5 + 2 + 5
   });
   await test('prix : moins de 3 comparables avec la taille -> catégorie seule', () => {
     const r = suggestPrice(SALES, 'Bas', 'L', 5); // 1 seul Bas L -> tous les Bas : 12, 20, 25, 30
     assert.equal(r.n, 4); assert.equal(r.median, 22.5);
   });
   await test('prix : aucun comparable -> n=0, profit null ; sans prix d\'achat -> profit null', () => {
-    assert.deepEqual(suggestPrice(SALES, 'Chaussures', 'M', 5), { median: 0, low: 0, high: 0, n: 0, profit: null });
+    assert.deepEqual(suggestPrice(SALES, 'Chaussures', 'M', 5), { advised: null, median: 0, low: 0, high: 0, n: 0, basis: 'chaussures', profit: null, min: 10, weak: false, reached: 0 });
     assert.equal(suggestPrice(SALES, 'Bas', 'M').profit, null);
   });
   await test('stock dormant : > 45 jours, en_stock seulement, tri par ancienneté', () => {
@@ -132,7 +132,7 @@ const reset = (purchases: Purchase[] = []) => {
     reset();
     const res = await call(price, { category: 'Bas', size: 'M', purchase_price: 5 });
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { median: 25, low: 22.5, high: 27.5, n: 3, profit: 18 });
+    assert.deepEqual(await res.json(), { advised: 25, median: 25, low: 22.5, high: 27.5, n: 3, basis: 'jupes et pantalons en M', profit: 18, min: 12, weak: false, reached: 3 });
     assert.equal(aiCalls, 0); assert.equal(DB.used, 0);
     assert.equal((await call(price, { size: 'M' })).status, 400);
     assert.equal((await call(price, { category: 'Bas', purchase_price: 'abc' })).status, 400);

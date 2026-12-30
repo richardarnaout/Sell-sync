@@ -1,0 +1,17 @@
+node_modules
+.next
+out
+.git
+.env
+.env.*
+!.env.example
+.verif
+.vercel
+tsconfig.tsbuildinfo
+npm-debug.log*
+apps-script
+supabase
+scripts
+RAPPORT.md
+AUTO-IMPORT-PLAN.md
+AUTO-IMPORT-RECAP.md

@@ -4,6 +4,8 @@
  * Lancer : npm run verif:demo   (le build de production, lui, est vérifié par npm run verif:demo-build)
  */
 import assert from 'node:assert/strict';
+import { dbToSale } from '../app/lib/sales';
+import { effectiveCategory } from '../app/lib/insights';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { demoAllowed } from '../app/lib/demo/flag';
@@ -128,7 +130,11 @@ test('outils IA démo : réponse fictive sans appel réseau', async () => {
   const l: any = await demoAi('/api/ai/listing', { purchase_id: DEMO_PURCHASES[0].id });
   assert.ok(l.title && l.price.n > 0);
   const p: any = await demoAi('/api/ai/price', { category: 'Robes', purchase_price: 10 });
-  assert.equal(p.profit, 8);
+  // T-078 : l'ancien « 8 » venait d'un prix de 18 € écrit en dur ; attendu recalculé depuis les ventes démo.
+  const med = (v: number[]) => { const o = [...v].sort((x, y) => x - y), m = o.length >> 1; return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };
+  const robes = DEMO_SALES.map(dbToSale).filter((s) => !s.isPersonal && s.salePrice > 0 && effectiveCategory(s) === 'Robes');
+  assert.ok(robes.length >= 3); assert.equal(p.n, robes.length);
+  assert.ok(Math.abs(p.profit - (med(robes.map((s) => s.salePrice)) - 10 - med(robes.map((s) => s.shippingCost + s.boosterCost)))) < 0.006);
   const a: any = await demoAi('/api/ai/analyst', { month: DEMO_SALES[0].date.slice(0, 7) });
   assert.ok(a.totals.count >= 1);
 });

@@ -8,6 +8,7 @@
 //    entre les deux écritures ne laisse jamais un état visible à moitié (voir sellArticle / cancelArticleSale).
 import { dbToPurchase, type Purchase } from './stock';
 import type { Sale } from './sales';
+import { cleanArticle, guessCategory } from './articleName';
 
 export const ARTICLE_SALE_PREFIX = 'achat-';
 export const articleSaleId = (purchaseId: string) => ARTICLE_SALE_PREFIX + purchaseId;
@@ -34,17 +35,7 @@ export function validDate(d: string): boolean {
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d;
 }
 
-/** Catégorie devinée depuis le nom (pour l'onglet Analyse) ; « Autre » si rien de sûr. */
-export function guessCategory(article: string): string {
-  const a = article.toLowerCase();
-  if (/\b(robe|ensemble|combinaison)\b/.test(a)) return 'Robes';
-  if (/\b(jupe|jean|pantalon|short|legging)\b/.test(a)) return 'Bas';
-  if (/\b(manteau|veste|blazer|doudoune|trench)\b/.test(a)) return 'Manteaux';
-  if (/\b(top|chemise|pull|t-shirt|tee-shirt|blouse|gilet|cardigan|débardeur|body)\b/.test(a)) return 'Hauts';
-  if (/\b(basket|bottine|botte|sandale|escarpin|chaussure)s?\b/.test(a)) return 'Chaussures';
-  if (/\b(sac|ceinture|collier|bijou|bonnet|écharpe)\b/.test(a)) return 'Accessoires';
-  return 'Autre';
-}
+export { guessCategory };
 
 export const articleTitle = (p: Pick<Purchase, 'model' | 'article'>) => (p.model ? `${p.model} — ${p.article}` : p.article);
 
@@ -55,12 +46,12 @@ export function purchaseOfSale<T extends { id: string }>(saleId: string, purchas
 }
 
 /** Titre d'une vente : « Modèle — nom » d'après l'achat lié (à jour si le modèle a été complété depuis), sinon le titre enregistré. */
-export const saleTitle = (s: Pick<Sale, 'article'>, p?: Pick<Purchase, 'model' | 'article'>) => (p ? articleTitle(p) : s.article);
+export const saleTitle = (s: Pick<Sale, 'article'>, p?: Pick<Purchase, 'model' | 'article'>) => (p ? articleTitle(cleanArticle(p)) : s.article);
 
 /** Vente créée quand Khaled saisit le prix d'un article. */
 export function saleForArticle(p: Purchase, salePrice: number, date: string): Sale {
   return {
-    id: articleSaleId(p.id), date, article: articleTitle(p), category: guessCategory(p.article),
+    id: articleSaleId(p.id), date, article: articleTitle(cleanArticle(p)), category: guessCategory(cleanArticle(p).article),
     size: p.size, purchasePrice: p.purchasePrice, salePrice, shippingCost: 0, boosterCost: 0,
     productUrl: p.sheinUrl || undefined,
   };

@@ -87,10 +87,33 @@ export function sameSizeStock(sale: PendingSale, stock: Purchase[]): Purchase[] 
 // Le mail Shein ne contient pas de lien produit, seulement un lien vers la commande (paramètre billno).
 export const SHEIN_ORDER_BASE = 'https://shein.com/onelink/0/order-detail-fr?billno=';
 
-/** Lien à ouvrir pour reconnaître l'article : 1) lien produit saisi à la main, 2) page de la commande, sinon null. */
-export function sheinLink(p: Pick<Purchase, 'sheinUrl' | 'orderNumber'>): { url: string; kind: 'product' | 'order' } | null {
-  const manual = (p.sheinUrl || '').trim();
-  if (/^https?:\/\//i.test(manual)) return { url: manual, kind: 'product' };
+const isUrl = (u?: string) => /^https?:\/\//i.test((u || '').trim());
+
+/** Clé d'un lien produit, sans paramètres de suivi. '' si ce n'est pas un lien qui désigne un article (commande, accueil). */
+export function productKey(url?: string): string {
+  if (!isUrl(url)) return '';
+  try {
+    const u = new URL(url!.trim());
+    if (u.searchParams.has('billno')) return ''; // page d'une commande : plusieurs articles
+    const host = u.hostname.toLowerCase().replace(/^(www|m|fr|us)\./, '');
+    const id = (host === 'shein.com' || host.endsWith('.shein.com')) && u.pathname.match(/-p-(\d+)/);
+    if (id) return `shein p${id[1]}`;
+    for (const k of Array.from(u.searchParams.keys())) if (/^(utm_|src_|ref|rep$|pageListType|mallCode|imgRatio|fbclid|gclid|share)/i.test(k)) u.searchParams.delete(k);
+    const path = u.pathname.replace(/\/+$/, '');
+    return path || u.search ? `${host}${path}${u.search}` : '';
+  } catch { return ''; }
+}
+
+/**
+ * Lien à ouvrir pour reconnaître l'article : 1) son propre lien produit, 2) celui d'un autre achat du même SKU
+ * (lien collé une fois = valable pour tous, à la lecture seulement, rien n'est écrit), 3) la page de la commande.
+ */
+export function sheinLink(p: Pick<Purchase, 'sheinUrl' | 'orderNumber'> & { sku?: string }, all: Purchase[] = []): { url: string; kind: 'product' | 'order' } | null {
+  if (isUrl(p.sheinUrl)) return { url: p.sheinUrl!.trim(), kind: 'product' };
+  if (p.sku) {
+    const same = all.filter((q) => q.sku === p.sku && isUrl(q.sheinUrl)).sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))[0];
+    if (same) return { url: same.sheinUrl!.trim(), kind: 'product' };
+  }
   const order = (p.orderNumber || '').trim();
   if (order) return { url: SHEIN_ORDER_BASE + encodeURIComponent(order), kind: 'order' };
   return null;

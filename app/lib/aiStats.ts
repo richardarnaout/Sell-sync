@@ -1,23 +1,17 @@
 // Calculs de l'IA « sans IA » (T-031.2) : prix conseillé, stock dormant, bilan du mois.
 // Fonctions pures, vérifiées par `npm run verif:ia`. L'IA ne fait JAMAIS de calcul.
 import type { Sale } from './sales';
-import { totals, missingPurchase, type Totals } from './dashboard';
+import { totals, missingPurchase, saleProfit, type Totals } from './dashboard';
 import { ageDays, type Purchase } from './stock';
+import { categoryText, cleanArticle, cleanName } from './articleName';
+import { priceAdvice, type PriceAdvice } from './price';
+import { looksTruncated, nameToComplete } from './cleanup';
+import { articleTitle, purchaseOfSale, saleTitle } from './sellArticle';
 
 export const DORMANT_DAYS = 45;
 export const MIN_SIZE_COMPARABLES = 3; // en dessous, on élargit à la catégorie seule
 
-export interface PriceAdvice { median: number; low: number; high: number; n: number; profit: number | null }
-
 const r2 = (x: number) => Math.round(x * 100) / 100;
-
-/** Quantile par interpolation linéaire (q entre 0 et 1) sur un tableau trié. */
-function quantile(sorted: number[], q: number): number {
-  if (!sorted.length) return 0;
-  const pos = (sorted.length - 1) * q;
-  const lo = Math.floor(pos), hi = Math.ceil(pos);
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
-}
 
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -30,18 +24,13 @@ const norm = (s: string) => s.trim().toLowerCase();
 export function suggestPrice(sales: Sale[], category: string, size: string, purchasePrice?: number | null): PriceAdvice {
   const pool = sales.filter(s => !s.isPersonal && s.salePrice > 0 && norm(s.category) === norm(category));
   const sameSize = size ? pool.filter(s => norm(s.size) === norm(size)) : [];
-  const comps = sameSize.length >= MIN_SIZE_COMPARABLES ? sameSize : pool;
-  if (!comps.length) return { median: 0, low: 0, high: 0, n: 0, profit: null };
-  const prices = comps.map(s => s.salePrice).sort((a, b) => a - b);
-  const fees = comps.map(s => s.shippingCost + s.boosterCost).sort((a, b) => a - b);
-  const median = quantile(prices, 0.5);
-  const profit = purchasePrice != null && purchasePrice > 0 ? r2(median - purchasePrice - quantile(fees, 0.5)) : null;
-  return { median: r2(median), low: r2(quantile(prices, 0.25)), high: r2(quantile(prices, 0.75)), n: comps.length, profit };
+  const bySize = sameSize.length >= MIN_SIZE_COMPARABLES;
+  return priceAdvice(bySize ? sameSize : pool, `${categoryText(category)}${bySize ? ` en ${size}` : ''}`, purchasePrice);
 }
 
 export interface DormantItem {
   id: string; article: string; color: string; size: string;
-  days: number; purchasePrice: number; action: string;
+  days: number; purchasePrice: number; action: string; incomplete: boolean;
 }
 
 /** Stock en_stock acheté il y a plus de `minDays` jours, du plus ancien au plus récent. */
@@ -52,56 +41,40 @@ export function dormantStock(purchases: Purchase[], now: string, minDays = DORMA
     .filter(x => x.days > minDays)
     .sort((a, b) => b.days - a.days)
     .map(({ p, days }) => ({
-      id: p.id, article: p.article, color: p.color, size: p.size, days, purchasePrice: p.purchasePrice,
+      id: p.id, article: articleTitle(cleanArticle(p)), color: p.color, size: p.size, days, purchasePrice: p.purchasePrice, incomplete: looksTruncated(cleanArticle(p).article),
       action: days > 90 ? 'Baisser le prix de 20 % ou le mettre dans un lot'
         : days > 60 ? 'Baisser le prix de 10 % et remonter l\'annonce'
         : 'Remonter l\'annonce (renouveler photos et titre)',
     }));
 }
 
-export interface Couple { category: string; size: string; count: number; profit: number; margin: number }
+export interface RankedSale { id: string; article: string; category: string; size: string; date: string; salePrice: number; profit: number; margin: number; incomplete: boolean }
 
-/** Couples catégorie+taille (ventes de revente avec prix d'achat connu), regroupés. */
-function couples(sales: Sale[]): Couple[] {
-  const map = new Map<string, { category: string; size: string; count: number; profit: number; revenue: number }>();
-  for (const s of sales) {
-    if (s.isPersonal || missingPurchase(s)) continue;
-    const k = norm(s.category) + '|' + norm(s.size);
-    const g = map.get(k) ?? { category: s.category, size: s.size || '—', count: 0, profit: 0, revenue: 0 };
-    g.count++; g.profit += s.salePrice - s.purchasePrice - s.shippingCost - s.boosterCost; g.revenue += s.salePrice;
-    map.set(k, g);
-  }
-  return [...map.values()].map(g => ({
-    category: g.category, size: g.size, count: g.count, profit: r2(g.profit),
-    margin: g.revenue ? Math.round((g.profit / g.revenue) * 100) : 0,
-  }));
+/** Ventes de revente au prix d'achat connu, de la plus rentable (en euros) à la moins rentable. */
+export function rankSales(sales: Sale[], purchases: Purchase[] = []): RankedSale[] {
+  return sales.filter(s => !s.isPersonal && !missingPurchase(s)).map(s => ({
+    id: s.id, article: cleanName(saleTitle(s, purchaseOfSale(s.id, purchases))), category: s.category, size: s.size, date: s.date,
+    salePrice: r2(s.salePrice), profit: r2(saleProfit(s)), margin: s.salePrice ? Math.round((saleProfit(s) / s.salePrice) * 1000) / 10 : 0,
+    incomplete: nameToComplete(cleanName(saleTitle(s, purchaseOfSale(s.id, purchases))), s),
+  })).sort((a, b) => b.profit - a.profit || b.margin - a.margin || a.article.localeCompare(b.article));
 }
 
-export interface MonthReport { totals: Totals; best: Couple[]; worst: Couple[] }
+export interface MonthReport { totals: Totals; best: RankedSale[]; worst: RankedSale[] }
 
-/** Bilan d'un mois AAAA-MM : totaux (mêmes formules que le tableau de bord) + 3 meilleurs / 3 pires couples. */
-export function monthReport(sales: Sale[], month: string): MonthReport {
+/**
+ * Bilan d'un mois AAAA-MM : totaux (mêmes formules que le tableau de bord), 3 ventes les plus rentables, 3 les moins rentables.
+ * T-078 : de vraies ventes, une ligne chacune (avant : des regroupements catégorie + taille, invérifiables à l'écran).
+ */
+export function monthReport(sales: Sale[], month: string, purchases: Purchase[] = []): MonthReport {
   const ms = sales.filter(s => s.date.slice(0, 7) === month);
-  const c = couples(ms).sort((a, b) => b.profit - a.profit || a.category.localeCompare(b.category));
+  const c = rankSales(ms, purchases);
   const best = c.slice(0, 3);
-  const worst = c.slice(best.length).reverse().slice(0, 3); // jamais le même couple des deux côtés
+  const worst = c.slice(best.length).reverse().slice(0, 3); // jamais la même vente des deux côtés
   return { totals: totals(ms), best, worst };
 }
 
-/** Catégorie probable d'un achat Shein (les achats n'ont pas de catégorie), par mots-clés ; 'Autre' sinon. */
-export function guessCategory(article: string): string {
-  const a = article.toLowerCase();
-  const rules: [string, RegExp][] = [
-    ['Chaussures', /chaussure|basket|botte|sandale|sneaker|escarpin|shoe|boot/],
-    ['Robes', /robe|dress|combinaison|jumpsuit/],
-    ['Manteaux', /manteau|veste|blouson|doudoune|trench|parka|coat|jacket|blazer/],
-    ['Sport', /sport|yoga|running|fitness|training/],
-    ['Bas', /pantalon|jean|short|jupe|legging|skirt|pants|trouser|cargo/],
-    ['Accessoires', /sac |sac$|ceinture|écharpe|echarpe|bonnet|bijou|lunette|chapeau|casquette|bag|scarf|belt/],
-    ['Hauts', /haut|top|t-shirt|tee|pull|chemise|blouse|sweat|gilet|débardeur|debardeur|crop|hoodie|shirt|cardigan|body/],
-  ];
-  return rules.find(([, re]) => re.test(a))?.[0] ?? 'Autre';
-}
+// Catégorie probable d'un achat : une seule règle pour toute l'appli (T-078).
+export { guessCategory } from './articleName';
 
 /** Date du jour AAAA-MM-JJ (heure locale) ; injectable pour les tests. */
 export const today = (d: Date = new Date()) =>

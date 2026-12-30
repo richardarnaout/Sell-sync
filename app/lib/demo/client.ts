@@ -2,7 +2,7 @@
 // (auth, from().select/insert/update/delete/upsert + filtres, rpc), données en mémoire.
 // Aucune requête réseau. Les écritures vivent le temps de la session (rechargement = jeu neuf).
 // Chargé uniquement via la branche démo de supabaseClient.ts, éliminée du build de production.
-import { DEMO_USER, DEMO_MARKER, demoTables } from './data';
+import { DEMO_USER, DEMO_MARKER, demoTables, demoExtra } from './data';
 
 if (process.env.NODE_ENV === 'production') {
   // Double garde-fou : ce module ne doit jamais être chargé en production.
@@ -26,6 +26,7 @@ function takeFailure(key: string): boolean {
 const networkError = { message: 'Failed to fetch (panne simulée du mode démo)', code: 'DEMO_NETWORK' };
 
 const db: Record<string, Row[]> = demoTables();
+let extraIn = false;
 const wait = () => new Promise((r) => setTimeout(r, LATENCY_MS));
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const uuid = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `demo-${Math.random().toString(36).slice(2)}`);
@@ -146,7 +147,8 @@ let session: any = { access_token: 'demo', token_type: 'bearer', user: { ...DEMO
 const listeners = new Set<Listener>();
 const emit = (event: string) => listeners.forEach((l) => l(event, session));
 
-export function createDemoClient(): any {
+export function createDemoClient(opts: { extra?: boolean } = {}): any {
+  if (opts.extra && !extraIn) { extraIn = true; for (const [t, rows] of Object.entries(demoExtra())) db[t].push(...rows); }
   return {
     __demo: DEMO_MARKER,
     from: (table: string) => new Query(table),

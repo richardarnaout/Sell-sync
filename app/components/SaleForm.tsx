@@ -3,6 +3,8 @@
 import { Plus, Download, Upload, X, AlertCircle, Pencil, Tag, Link as LinkIcon, ExternalLink } from 'lucide-react';
 import { CATEGORIES, SIZES, CAT_COLORS, fmt } from '../lib/sales';
 import type { SaleFormApi } from '../lib/useSaleForm';
+import { useDialog } from '../lib/useDialog';
+import { localToday } from '../lib/sellArticle';
 import { Field, Thumb } from './ui';
 
 // Feuille « Nouvelle vente / Modifier la vente » avec les modèles enregistrés.
@@ -12,18 +14,19 @@ export default function SaleForm({ f }: { f: SaleFormApi }) {
     setTemplateName, templateSearch, setTemplateSearch, templateImage, setTemplateImage,
     templatesOpen, setTemplatesOpen, imageInputRef, templateJsonRef, closeForm, applyTemplate,
     saveTemplate, handleTemplateImage, deleteTemplate, liveProfit, submitSale, exportTemplates,
-    importTemplates,
+    importTemplates, saving,
   } = f;
+  const box = useDialog(closeForm);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center animate-fade-in">
       <div className="absolute inset-0" style={{ background:'rgba(0,0,0,0.75)', backdropFilter:'blur(4px)' }} onClick={closeForm} />
-      <div className="animate-slide-up relative w-full max-w-xl rounded-t-3xl px-4 sm:px-5 pt-4 pb-12 max-h-[92dvh] overflow-y-auto overflow-x-hidden"
+      <div ref={box} role="dialog" aria-modal="true" aria-label={editId ? 'Modifier la vente' : 'Nouvelle vente'} className="animate-slide-up relative w-full max-w-xl rounded-t-3xl px-4 sm:px-5 pt-4 pb-12 max-h-[92dvh] overflow-y-auto overflow-x-hidden"
         style={{ paddingBottom:'max(3rem, calc(1.5rem + env(safe-area-inset-bottom)))', background:'#0f1120', border:'1px solid rgba(255,255,255,0.1)', borderBottom:'none' }}>
 
         <div className="w-10 h-1 rounded-full mx-auto mb-5" style={{ background:'rgba(255,255,255,0.15)' }} />
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-base font-bold text-white">{editId ? 'Modifier la vente' : 'Nouvelle vente'}</h2>
-          <button onClick={closeForm} className="w-11 h-11 -mr-2 flex items-center justify-center rounded-xl text-white/55 hover:text-white/70 hover:bg-white/5 transition">
+          <button onClick={closeForm} aria-label="Fermer" title="Fermer (Échap)" className="w-11 h-11 -mr-2 flex items-center justify-center rounded-xl text-white/55 hover:text-white/70 hover:bg-white/5 transition">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -80,7 +83,7 @@ export default function SaleForm({ f }: { f: SaleFormApi }) {
                       <circle cx="11" cy="11" r="8" strokeWidth="2"/><path d="m21 21-4.35-4.35" strokeWidth="2" strokeLinecap="round"/>
                     </svg>
                     {templateSearch && (
-                      <button onClick={() => setTemplateSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/55 hover:text-white/60 transition">
+                      <button onClick={() => setTemplateSearch('')} aria-label="Effacer la recherche" className="absolute right-0 w-11 flex items-center justify-center top-1/2 -translate-y-1/2 text-white/55 hover:text-white/60 transition">
                         <X className="w-3 h-3" />
                       </button>
                     )}
@@ -100,13 +103,13 @@ export default function SaleForm({ f }: { f: SaleFormApi }) {
                             {t.productUrl && (
                               <a href={t.productUrl} target="_blank" rel="noopener noreferrer"
                                 onClick={e => e.stopPropagation()}
-                                title="Ouvrir le lien du produit"
-                                className="ml-1 opacity-50 hover:opacity-100 hover:text-white transition p-0.5 rounded">
+                                title="Ouvrir le lien du produit" aria-label="Ouvrir le lien du produit"
+                                className="min-w-[44px] min-h-[44px] flex items-center justify-center opacity-60 hover:opacity-100 hover:text-white transition p-0.5 rounded">
                                 <ExternalLink className="w-3 h-3" />
                               </a>
                             )}
-                            <button onClick={() => deleteTemplate(t.id)}
-                              className="ml-1 opacity-30 hover:opacity-80 hover:text-red-400 transition p-0.5 rounded">
+                            <button onClick={() => { if (confirm(`Supprimer le modèle « ${t.name} » ?`)) deleteTemplate(t.id); }} aria-label={`Supprimer le modèle ${t.name}`} title="Supprimer le modèle"
+                              className="min-w-[44px] flex items-center justify-center opacity-60 hover:opacity-80 hover:text-red-400 transition p-0.5 rounded">
                               <X className="w-3 h-3" />
                             </button>
                           </div>
@@ -174,19 +177,19 @@ export default function SaleForm({ f }: { f: SaleFormApi }) {
           </Field>
 
           <Field label="Date de vente">
-            <input type="date" value={form.date}
+            <input type="date" value={form.date} max={localToday()}
               onChange={e => setForm({...form, date:e.target.value})}
               className="field-input w-full rounded-xl px-4 py-3 text-sm" />
           </Field>
 
           <div className="grid grid-cols-2 gap-3">
             <Field label="Prix de vente * (€)">
-              <input type="number" min="0" step="0.01" placeholder="25,00"
+              <input type="text" inputMode="decimal" placeholder="25,00"
                 value={form.salePrice} onChange={e => setForm({...form, salePrice:e.target.value})}
                 className="field-input w-full rounded-xl px-4 py-3 text-sm" />
             </Field>
             <Field label="Prix d'achat (€)">
-              <input type="number" min="0" step="0.01" placeholder={form.isPersonal ? 'Sans objet' : '5,00'}
+              <input type="text" inputMode="decimal" placeholder={form.isPersonal ? 'Sans objet' : '5,00'}
                 disabled={form.isPersonal}
                 value={form.isPersonal ? '' : form.purchasePrice} onChange={e => setForm({...form, purchasePrice:e.target.value})}
                 className="field-input w-full rounded-xl px-4 py-3 text-sm disabled:opacity-40" />
@@ -202,12 +205,12 @@ export default function SaleForm({ f }: { f: SaleFormApi }) {
 
           <div className="grid grid-cols-2 gap-3">
             <Field label="Frais de port (€)">
-              <input type="number" min="0" step="0.01" placeholder="3,00"
+              <input type="text" inputMode="decimal" placeholder="3,00"
                 value={form.shippingCost} onChange={e => setForm({...form, shippingCost:e.target.value})}
                 className="field-input w-full rounded-xl px-4 py-3 text-sm" />
             </Field>
             <Field label="Booster Vinted (€)">
-              <input type="number" min="0" step="0.01" placeholder="0,00"
+              <input type="text" inputMode="decimal" placeholder="0,00"
                 value={form.boosterCost} onChange={e => setForm({...form, boosterCost:e.target.value})}
                 className="field-input w-full rounded-xl px-4 py-3 text-sm" />
             </Field>
@@ -276,10 +279,10 @@ export default function SaleForm({ f }: { f: SaleFormApi }) {
             </div>
           )}
 
-          <button type="button" onClick={submitSale}
-            className="w-full font-bold py-4 rounded-2xl flex items-center justify-center gap-2 transition active:scale-[0.97] text-white text-sm"
+          <button type="button" onClick={submitSale} disabled={saving}
+            className="w-full font-bold py-4 rounded-2xl flex items-center justify-center gap-2 transition active:scale-[0.97] text-white text-sm disabled:opacity-60"
             style={{ background:'linear-gradient(135deg,#6366f1,#8b5cf6)', boxShadow:'0 4px 20px rgba(99,102,241,0.4)' }}>
-            {editId ? <><Pencil className="w-4 h-4" />Enregistrer les modifications</> : <><Plus className="w-4 h-4" />Enregistrer la vente</>}
+            {saving ? "Enregistrement…" : editId ? <><Pencil className="w-4 h-4" />Enregistrer les modifications</> : <><Plus className="w-4 h-4" />Enregistrer la vente</>}
           </button>
         </div>
       </div>

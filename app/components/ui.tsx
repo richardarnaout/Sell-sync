@@ -14,7 +14,7 @@ export function ChartTooltip({ active, payload, label }: any) {
       {payload.map((entry: any) => (
         <div key={entry.name} style={{ display:'flex', justifyContent:'space-between', gap:16, fontSize:13, fontWeight:600, color: entry.color || '#fff', marginBottom:2 }}>
           <span style={{ color:'rgba(255,255,255,0.5)', fontWeight:400 }}>{entry.name}</span>
-          <span>{Number(entry.value).toFixed(2).replace('.', ',')} €</span>
+          <span>{entry.name === 'Ventes' ? Number(entry.value) : `${Number(entry.value).toFixed(2).replace('.', ',')} €`}</span>
         </div>
       ))}
     </div>
@@ -23,8 +23,8 @@ export function ChartTooltip({ active, payload, label }: any) {
 
 // ── Sub-components ────────────────────────────────────────────────────────
 
-export function StatCard({ label, value, accent, icon, delta }: {
-  label:string; value:string; accent:string; icon:React.ReactNode; delta?:number;
+export function StatCard({ label, value, accent, icon, delta, sub }: {
+  label:string; value:string; accent:string; icon:React.ReactNode; delta?:number; sub?:string;
 }) {
   return (
     <div className="card rounded-2xl p-3 sm:p-4 animate-fade-slide-up">
@@ -35,6 +35,7 @@ export function StatCard({ label, value, accent, icon, delta }: {
       <p className="text-lg sm:text-xl font-bold tracking-tight" style={{ color: delta !== undefined ? (delta >= 0 ? accent : '#f87171') : accent }}>
         {value}
       </p>
+      {sub && <p className="text-xs text-white/60 mt-1">{sub}</p>}
     </div>
   );
 }
@@ -82,7 +83,7 @@ export function EmptyState({ onAdd, label }: { onAdd:()=>void; label?:string }) 
         <Sparkles className="w-7 h-7" style={{ color:'#818cf8' }} />
       </div>
       <p className="font-semibold text-white/70 text-sm">{label ?? 'Aucune vente pour l\'instant'}</p>
-      <p className="text-white/55 text-xs mt-2">Appuie sur le bouton + pour commencer</p>
+      <p className="text-white/55 text-xs mt-2"><span className="md:hidden">Appuie sur le bouton + pour commencer</span><span className="hidden md:inline">Clique sur « Nouvelle vente » pour commencer</span></p>
     </div>
   );
 }
@@ -130,8 +131,8 @@ export function Button({ variant = 'ghost', icon = false, className = '', style,
   );
 }
 
-export function Card({ className = '', style, children, onClick }: { className?: string; style?: React.CSSProperties; children: React.ReactNode; onClick?: React.MouseEventHandler<HTMLDivElement> }) {
-  return <div className={`card rounded-2xl min-w-0 ${className}`} style={style} onClick={onClick}>{children}</div>;
+export function Card({ className = '', style, children, onClick, ...rest }: { [data: `data-${string}`]: string | undefined; className?: string; style?: React.CSSProperties; children: React.ReactNode; onClick?: React.MouseEventHandler<HTMLDivElement> }) {
+  return <div className={`card rounded-2xl min-w-0 ${className}`} style={style} onClick={onClick} {...rest}>{children}</div>;
 }
 
 export function Badge({ color = '#c4b5fd', children, title }: { color?: string; children: React.ReactNode; title?: string }) {

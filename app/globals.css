@@ -11,13 +11,16 @@
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-6: 24px;
   --shadow: 0 8px 24px rgba(99,102,241,0.35);
   --tap: 44px;
+  color-scheme: dark; /* icône du calendrier, listes et barres natives visibles sur fond noir */
 }
 .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:var(--tap);
   padding:0 var(--sp-4); border-radius:var(--r-sm); font-weight:700; font-size:14px; color:#fff; }
 .btn-primary { background: var(--grad); box-shadow: var(--shadow); }
 .btn-ghost { background: var(--surface); border:1px solid var(--border); color:rgba(255,255,255,0.8); }
 /* Contenu centré et lisible aux grandes largeurs */
-main { max-width: 1100px; }
+main { max-width: 1240px; }
+/* Ordinateur : tout le texte (et les espaces, en rem) un cran plus grand. Téléphone inchangé. */
+@media (min-width: 1024px) { html { font-size: 18px; } }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 

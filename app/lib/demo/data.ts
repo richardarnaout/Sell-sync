@@ -50,8 +50,8 @@ export const DEMO_PURCHASES: Row[] = [
   purchase(13, { ago: 70,  article: 'Ensemble deux pièces framboise', model: 'SHEIN SXY', color: 'Framboise', size: 'L', price: 15.6, photo: photo('ensemble-01'), order: 'GSUNJ24H008', status: 'vendu' }),
   purchase(14, { ago: 80,  article: 'Manteau long taupe', model: 'SHEIN Frenchy', color: 'Taupe', size: 'XL', price: 24.9, photo: photo('manteau-01'), order: 'GSUNJ24H008', status: 'vendu' }),
   // Cas limites
-  purchase(15, { ago: 5,   article: 'Robe lilas ajoutée à la main (sans photo)', color: 'Lilas', size: 'Unique', price: 6.0 }),
-  purchase(16, { ago: 12,  article: 'Robe violette au lien de photo cassé', model: 'SHEIN Curve', color: 'Violet', size: '4XL', price: 16.0, photo: '/demo/introuvable.jpg', order: 'GSUNJ24I009' }),
+  purchase(15, { ago: 5,   article: 'Robe lilas', color: 'Lilas', size: 'Unique', price: 6.0 }),
+  purchase(16, { ago: 12,  article: 'Robe patineuse violette', model: 'SHEIN Curve', color: 'Violet', size: '4XL', price: 16.0, photo: '/demo/introuvable.jpg', order: 'GSUNJ24I009' }),
 ];
 
 function sale(id: string, o: {
@@ -93,6 +93,21 @@ export const DEMO_SALES: Row[] = [
   sale('vente-0014', { ago: 86, article: 'Bottines', category: 'Chaussures', size: '38', pp: 12, sp: 28 }),
 ];
 
+// Ajoutés au jeu ci-dessus dans la démo.
+const T078_PURCHASES: Row[] = [
+  // T-078 : noms à nettoyer (vendeur inventé, même forme que les mails), et vieux noms coupés déjà vendus.
+  purchase(17, { ago: 1, article: 'Vendu par: BOUTIQUE EXEMPLE CO., LIMITED ;1 Example Street, Dublin 2, D02 XX00, Ireland ;contact@exemple.test ;+35300000000 NOVVYNE Robe élégante et romantique pour femme, couleur abricot, taille cintrée, coupe trapèze', color: 'Abricot', size: 'M', price: 21.4, photo: photo('robe-08'), order: 'GSUNJ24J010' }),
+  purchase(18, { ago: 55, article: 'taille cintrée, coupe trapèze', color: 'Noir', size: 'S', price: 13.9, photo: photo('robe-01'), order: 'GSUNJ24K011', status: 'vendu' }),
+  purchase(19, { ago: 58, article: "d'hiver", model: 'Aloruh', color: 'Beige', size: '', price: 16.5, photo: photo('manteau-01'), order: 'GSUNJ24K011', status: 'vendu' }),
+];
+const T078_SALES: Row[] = [
+  // T-078 : catégorie « Autre » à déduire, ventes identiques, taille absente
+  sale(`achat-${pid(18)}`, { ago: 20, article: 'taille cintrée, coupe trapèze', size: 'S', pp: 13.9, sp: 27 }),
+  sale(`achat-${pid(19)}`, { ago: 22, article: "Aloruh — d'hiver", pp: 16.5, sp: 33 }),
+  sale('vente-0015', { ago: 29, article: 'Robe trapèze à pois', pp: 10, sp: 23 }),
+  sale('vente-0016', { ago: 29, article: 'Robe trapèze à pois', pp: 10, sp: 23 }),
+];
+
 // Ventes Vinted détectées (ancien flux de liaison, affiché par l'interface « avant » T-034.3).
 export const DEMO_PENDING: Row[] = [
   { id: '00000000-0000-4000-8000-000000000201', user_id: U, date: daysAgo(1), article: 'Robe midi rouge portefeuille', color: 'Rouge', size: 'S', sale_price: 24, transaction_number: '1234567001', status: 'en_attente', date_approx: false, rejected_purchase_ids: [], created_at: daysAgo(1) + 'T10:00:00Z' },
@@ -109,6 +124,9 @@ export const DEMO_TEMPLATES: Row[] = [
 export const DEMO_MAIL_REJECTS: Row[] = [
   { id: '00000000-0000-4000-8000-000000000301', user_id: U, subject: 'Votre commande SHEIN GSUNJ24Z999 a été expédiée', source_account: 'achats.demo@gmail.com', received_date: daysAgo(1), reason: 'commande Shein non découpée', missing: ['articles'], attempts: 2, status: 'a_verifier', last_seen_at: daysAgo(1) + 'T07:00:00Z' },
 ];
+
+/** T-078 : achats et ventes en plus, montrés par l'appli en mode démo (noms abîmés, doublons, ventes comparables). */
+export const demoExtra = (): Record<string, Row[]> => JSON.parse(JSON.stringify({ purchases: T078_PURCHASES, sales: T078_SALES }));
 
 /** Copie neuve des tables (le client démo travaille sur une copie, jamais sur ces constantes). */
 export function demoTables(): Record<string, Row[]> {

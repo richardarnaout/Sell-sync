@@ -23,7 +23,7 @@ function realClient() {
 export const supabase: ReturnType<typeof realClient> =
   process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_DEMO === '1'
     ? // eslint-disable-next-line @typescript-eslint/no-require-imports
-      require('./demo/client').createDemoClient()
+      require('./demo/client').createDemoClient({ extra: true })
     : realClient();
 
 // Client serveur sans session (routes API) : même projet, même clé publique, RLS appliquée.

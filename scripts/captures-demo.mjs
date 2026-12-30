@@ -68,7 +68,7 @@ try {
     const fresh = async () => { await page.goto(base, { waitUntil: 'networkidle' }); await page.waitForSelector('[data-demo-banner]'); };
 
     await fresh();
-    await shot(page, vp, '01-aujourdhui', true);
+    await shot(page, vp, '01-ce-mois-ci', true);
     await tab(page, 'Ventes'); await shot(page, vp, '02-ventes', true);
     await tab(page, 'Stock'); await shot(page, vp, '03-stock', true);
     await visible(page.getByRole('button', { name: /^Vendus/ })).click(); await shot(page, vp, '04-stock-vendus', true);
@@ -77,7 +77,8 @@ try {
 
     // Modales et formulaires principaux
     await fresh();
-    await visible(page.getByRole('button', { name: vp.width < 768 ? 'Nouvelle vente' : 'Vente manuelle' })).click();
+    await visible(page.getByRole('button', { name: /^(Nouvelle vente|J’ai vendu)$/ })).click();
+    await visible(page.getByRole('button', { name: 'Vente hors stock' })).click(); // T-078 : la saisie rapide s'ouvre d'abord
     await shot(page, vp, '07-modale-vente-manuelle');
     await fresh();
     await visible(page.getByRole('button', { name: 'Réglages' })).click();

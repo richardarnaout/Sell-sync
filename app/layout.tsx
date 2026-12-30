@@ -23,6 +23,7 @@ export const metadata: Metadata = {
     title: 'SellSync',
   },
   icons: {
+    icon: '/icon-192.png',
     apple: '/apple-touch-icon.png',
   },
 };
@@ -34,8 +35,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* T-034.1 : bandeau du mode démo (jamais affiché en production : DEMO_MODE y vaut false). */}
         {DEMO_MODE && (
           <div role="status" data-demo-banner
-            className="fixed left-1/2 -translate-x-1/2 z-[60] px-3 py-0.5 rounded-full text-xs font-bold pointer-events-none whitespace-nowrap"
-            style={{ top: 'calc(env(safe-area-inset-top) + 2px)', background: '#f59e0b', color: '#1c1917', boxShadow: '0 2px 10px rgba(0,0,0,0.4)' }}>
+            className="relative z-40 px-4 py-1.5 text-center text-xs font-bold"
+            style={{ paddingTop: 'calc(env(safe-area-inset-top) + 6px)', background: '#f59e0b', color: '#1c1917' }}>
             Mode démo · données fictives<span className="hidden sm:inline">, rien n’est enregistré</span>
           </div>
         )}
